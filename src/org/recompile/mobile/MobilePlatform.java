@@ -16,7 +16,11 @@
 */
 package org.recompile.mobile;
 
+import java.net.URI;
 import java.net.URL;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Paths;
 import java.io.InputStream;
 
 import java.awt.event.KeyEvent;
@@ -307,10 +311,14 @@ public class MobilePlatform
 	{
 		try
 		{
+			System.out.println("Loading Jar url: " + jarurl);
 			URL jar;
 			if(jarurl.startsWith("/"))
 			{
-				jar = new URL("file:"+jarurl);
+				URI fileUri = Paths.get(jarurl).toUri(); 
+				System.out.println("fileUri.toString(): " + fileUri.toString());
+				jar = new URL(fileUri.toString());
+				System.out.println("jar url: " + jar);
 			}
 			else
 			{

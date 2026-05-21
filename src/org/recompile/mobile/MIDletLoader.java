@@ -41,7 +41,6 @@ import java.util.ArrayList;
 import javax.microedition.lcdui.*;
 import javax.microedition.midlet.*;
 import javax.microedition.io.*;
-import javax.microedition.midlet.MIDletStateChangeException;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -108,7 +107,8 @@ public class MIDletLoader extends URLClassLoader
 		}
 		catch (Exception e)
 		{
-			System.out.println("Can't Read Manifest!");
+			System.out.println("Can't Read Manifest! f1");
+			e.printStackTrace();
 			return;
 		}
 
@@ -149,7 +149,8 @@ public class MIDletLoader extends URLClassLoader
 		}
 		catch (Exception e)
 		{
-			System.out.println("Can't Read Manifest!");
+			System.out.println("Can't Read Manifest! f2");
+			e.printStackTrace();
 			return;
 		}
 
@@ -160,26 +161,16 @@ public class MIDletLoader extends URLClassLoader
 		super(urls);
 		
 		suitename=jarname;
-		String url="";
-		if(u.startsWith("/"))
+		for(int i=0;i<urls.length;i++)
 		{
-			url="jar:file:"+u;
+			System.out.println("URL "+i+": "+urls[i].toString());
 		}
-		else if(u.startsWith("file:"))
-		{
-			url="jar:"+u;
-		}
-		else
-		{
-			url="jar:file:/"+u;
-		}
-		
 		try{
 			HashMap<String, String> env = new HashMap<>(); 
 			env.put("create", "true");
 			// locate file system by using the syntax 
 			// defined in java.net.JarURLConnection
-			URI uri = URI.create(url);
+			URI uri = URI.create("jar:" + urls[0].toURI().toString());
 			zipfs = FileSystems.newFileSystem(uri, env);
 			
 			/* Path pathInZipfile = zipfs.getPath("/");      
@@ -224,7 +215,8 @@ public class MIDletLoader extends URLClassLoader
 		}
 		catch (Exception e)
 		{
-			System.out.println("Can't Read Manifest!");
+			System.out.println("Can't Read Manifest! f3");
+			e.printStackTrace();
 			return;
 		}
 
@@ -265,6 +257,14 @@ public class MIDletLoader extends URLClassLoader
 	public void start() throws MIDletStateChangeException
 	{
 		Method start;
+
+		if (className == null)
+		{
+			System.out.println("Problem Constructing " + name + " class: null");
+			System.out.println("Reason: MIDlet-1 not found or manifest could not be read");
+			System.exit(0);
+			return;
+		}
 
 		try
 		{

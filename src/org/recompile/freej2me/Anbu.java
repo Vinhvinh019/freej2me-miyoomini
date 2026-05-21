@@ -16,6 +16,7 @@
 */
 package org.recompile.freej2me;
 
+//import javax.sound.midi.*;
 import org.recompile.mobile.*;
 
 import java.awt.Image;
@@ -25,6 +26,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Timer;
 import java.util.TimerTask;
 import java.io.InputStream;
@@ -33,9 +35,6 @@ import java.lang.ProcessBuilder;
 import java.io.InputStreamReader;
 import java.io.BufferedReader;
 import java.io.File;
-
-//import javax.sound.midi.*;
-import org.recompile.mobile.SdlMixerManager;
 
 public class Anbu
 {
@@ -62,6 +61,8 @@ public class Anbu
 
 	private int useFlag=0;
 	private int soundLevel=100;
+
+	private volatile String overlayText = null;
 	
 	
 	private final SDLConfig  config;
@@ -153,20 +154,30 @@ public class Anbu
 			return globalFont;
 		}
 		try{
-			// 加载字体
+			// Tải phông chữ
 			java.awt.Font tmpFont = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new File("./font.ttf"));
-				
-			// 字体大小设置
-			globalFont = tmpFont.deriveFont(java.awt.Font.PLAIN,12f); // 12f 表示12号大小
+                
+			// Thiết lập kích thước phông chữ
+			globalFont = tmpFont.deriveFont(java.awt.Font.PLAIN,12f); // 12f biểu thị kích thước 12
 		}
 		catch (Exception e) {
-            System.err.println("字体文件加载失败,使用默认字体: " + e.getMessage());
+			System.err.println("Tải file phông chữ thất bại, sử dụng phông mặc định: " + e.getMessage());
 			globalFont = new java.awt.Font("MiSans Normal", java.awt.Font.PLAIN,  12);
         }
 		return globalFont;
 	}
-	
-
+	public int L1,
+L2,
+L3,
+R1,
+R2,
+R3,
+Select,
+Start,
+X,
+Y,
+A,
+B;
 	public Anbu(String args[])
 	{
 		sdl = new SDL();
@@ -174,14 +185,36 @@ public class Anbu
 
 		if (args.length < 3)
 		{
-			System.out.println("参数数量不一致");
+			System.out.println("Số lượng tham số không đúng");
 			System.exit(0);
 		}
 		
 		lcdWidth = Integer.parseInt(args[1]);
 		lcdHeight = Integer.parseInt(args[2]);
-		
-		
+		if(args[4]!=null && args[4]!="")
+		{
+			String[] KeySettings = args[4].split(",");
+			for(int i=0;i<KeySettings.length;i++)
+			{
+				String[] kv = KeySettings[i].trim().split("=");
+				if(kv.length==2)
+				{
+					if(kv[0].equals("L1")) L1=Integer.parseInt(kv[1]);
+					else if(kv[0].equals("L2")) L2=Integer.parseInt(kv[1]);
+					else if(kv[0].equals("L3")) L3=Integer.parseInt(kv[1]);
+					else if(kv[0].equals("R1")) R1=Integer.parseInt(kv[1]);
+					else if(kv[0].equals("R2")) R2=Integer.parseInt(kv[1]);
+					else if(kv[0].equals("R3")) R3=Integer.parseInt(kv[1]);
+					else if(kv[0].equals("Select")) Select=Integer.parseInt(kv[1]);
+					else if(kv[0].equals("Start")) Start=Integer.parseInt(kv[1]);
+					else if(kv[0].equals("X")) X=Integer.parseInt(kv[1]);
+					else if(kv[0].equals("Y")) Y=Integer.parseInt(kv[1]);
+					else if(kv[0].equals("A")) A=Integer.parseInt(kv[1]);
+					else if(kv[0].equals("B")) B=Integer.parseInt(kv[1]);
+				}
+			}
+			System.out.println("Key settings: L1="+L1+" L2="+L2+" L3="+L3+" R1="+R1+" R2="+R2+" R3="+R3+" Select="+Select+" Start="+Start+" X="+X+" Y="+Y+" A="+A+" B="+B);
+		}
 		String appname="";
 		String[] js=args[0].split("/");
 		if(js.length>0)
@@ -250,7 +283,19 @@ public class Anbu
 					
 					int[] data= new int[lcdWidth* lcdHeight];
 					byte[] frame = new byte[lcdWidth* lcdHeight * 2];
-					
+
+					// Nếu có overlayText, vẽ lên LCD trước khi lấy RGB
+					try {
+						if (overlayText != null) {
+							java.awt.image.BufferedImage img = Mobile.getPlatform().getLCD();
+							java.awt.Graphics2D gg = img.createGraphics();
+							gg.setFont(getFont());
+							gg.setColor(java.awt.Color.WHITE);
+							gg.drawString(overlayText, 10, 20);
+							gg.dispose();
+						}
+					} catch (Exception ex) { }
+
 					Mobile.getPlatform().getLCD().getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
 					
 					//gc.drawImage(Mobile.getPlatform().getLCD(), 0, 0, lcdWidth, lcdHeight, null);
@@ -322,13 +367,13 @@ public class Anbu
 					new Thread(new Runnable() {  
 						@Override  
 						public void run() {  
-							// 线程执行的代码  
+							// Mã thực thi bởi luồng  
 							try {  
-								Thread.sleep(2000); // 休眠2秒  
+								Thread.sleep(2000); // Dừng 2 giây  
 							} catch (InterruptedException e) {  
 								e.printStackTrace();  
 							}
-							
+                            
 							System.exit(0);
 						}  
 					}).start();
@@ -345,7 +390,7 @@ public class Anbu
 		Mobile.getPlatform().setPainter(painter);
 		
 		
-		System.out.println("jar文件:"+args[0]);
+		System.out.println("Tệp jar:"+args[0]);
 
 		
 
@@ -415,10 +460,10 @@ public class Anbu
 				
 				proc=processBuilder.start();
 
-				//标准输出流，从接口获取用户的按键输入
+				// Luồng xuất chuẩn — lấy phím nhập từ giao diện
 				//keys = proc.getInputStream(); //  miyoo mini/x64-linux
 				keys = proc.getErrorStream(); //gkdminiplus
-				//先把错误流里的数据清空
+				// Trước hết xóa dữ liệu trong luồng lỗi
 				InputStreamReader eisr = new InputStreamReader(keys);
 				BufferedReader procErrorOutput = new BufferedReader(eisr);
 				String output;
@@ -426,11 +471,11 @@ public class Anbu
 					//System.out.println(output);
 				}
 				
-				//输入流，把图像传给接口
+				// Luồng đầu vào — gửi khung hình tới giao diện
 				frame = proc.getOutputStream();
 				
 				
-				//标准错误流
+				// Luồng lỗi chuẩn
 				//InputStream errorStream = proc.getErrorStream();
 				/* InputStream errorStream = proc.getInputStream();
 				InputStreamReader eisr = new InputStreamReader(errorStream);
@@ -445,7 +490,7 @@ public class Anbu
 
 				keytimer = new Timer();
 				keytask = new SDLKeyTimerTask();
-				keytimer.schedule(keytask, 0, 5); //5ms刷新
+				keytimer.schedule(keytask, 0, 5); // Làm mới 5 ms
 				
 			}
 			catch (Exception e)
@@ -492,23 +537,23 @@ public class Anbu
 
 							switch(din[0] >>> 4)
 							{
-								case 0: //按键模式
+								case 0: // Chế độ phím
 									code = (din[1]<<24) | (din[2]<<16) | (din[3]<<8) | din[4];
 									
 									//System.out.println(" ("+code+") =============== Key");
 									
 									mobikey = getMobileKey(code); 
 									break;
-								case 1://触屏模式
+								case 1:// Chế độ cảm ứng (chạm)
 									
 									x=((din[1]<<8)&0xFF00) | (din[2]&0x00FF);
 									y=((din[3]<<8)&0xFF00) | (din[4]&0x00FF);
 									
 									
-									if(din[0] % 2 == 0)//释放
+									if(din[0] % 2 == 0)// Nhả
 									{
-										
-										//System.out.println("鼠标释放x:"+x+" y:"+y);
+                                        
+										//System.out.println("Chuột thả x:"+x+" y:"+y);
 										Mobile.getPlatform().pointerReleased(x, y);
 										
 										press=false;
@@ -517,7 +562,7 @@ public class Anbu
 									{
 										if(press)
 											return;
-										//System.out.println("鼠标按下x:"+x+" y:"+y);
+										//System.out.println("Chuột nhấn x:"+x+" y:"+y);
 										Mobile.getPlatform().pointerPressed(x, y);
 										
 										press=true;
@@ -544,7 +589,7 @@ public class Anbu
 								Mobile.getPlatform().keyReleased(mobikey);
 								pressedKeys[mobikeyN] = false;
 								
-								//System.out.println("按键释放");
+								//System.out.println("Phím nhả");
 							}
 							else
 							{
@@ -554,13 +599,13 @@ public class Anbu
 									//System.out.println("keyPressed:  " + Integer.toString(mobikey));
 									Mobile.getPlatform().keyPressed(mobikey);
 									
-									//System.out.println("按键按下");
+									//System.out.println("Phím nhấn");
 								}
 								else
 								{
 									//System.out.println("keyRepeated:  " + Integer.toString(mobikey));
 									Mobile.getPlatform().keyRepeated(mobikey);
-									//System.out.println("按键重复");
+									//System.out.println("Phím lặp");
 								}
 								pressedKeys[mobikeyN] = true;
 							}
@@ -574,8 +619,10 @@ public class Anbu
 	} // sdl
 	
 	private int getMobileKey(int keycode)
-	{
-		//System.out.println("按键码:"+keycode);
+	{	
+		
+		overlayText = "Mã phím:"+keycode;
+		System.out.println("Mã phím:"+keycode);
 		if(useFlag==1)
 		{
 			switch(keycode)
@@ -585,7 +632,7 @@ public class Anbu
 				case 0x40000050: return Mobile.NOKIA_LEFT;
 				case 0x4000004F: return Mobile.NOKIA_RIGHT;
 				case 0x0D: return Mobile.NOKIA_SOFT3;
-				case 0x6F: return Mobile.NOKIA_SOFT3;//专为右摇杆L3预留的ok键
+				case 0x6F: return Mobile.NOKIA_SOFT3;// Dành riêng cho phím OK của joystick phải (L3)
 				
 			}
 		}
@@ -642,8 +689,20 @@ public class Anbu
 		}
 		
 		
-		
-		//keycode是SDL对应的键盘码
+		if(keycode == L1) return Mobile.KEY_NUM7;
+		else if(keycode == L2) return Mobile.KEY_NUM1;
+		else if(keycode == L3) return Mobile.NOKIA_SOFT1;
+		else if(keycode == R1) return Mobile.KEY_NUM9;
+		else if(keycode == R2) return Mobile.KEY_NUM3;
+		else if(keycode == R3) return Mobile.NOKIA_SOFT2;
+		else if(keycode == Select) return Mobile.NOKIA_SOFT1;
+		else if(keycode == Start) return Mobile.NOKIA_SOFT2;
+		else if(keycode == X) return Mobile.KEY_POUND;
+		else if(keycode == Y) return Mobile.KEY_STAR;
+		else if(keycode == A) return Mobile.NOKIA_SOFT3;
+		else if(keycode == B) return Mobile.KEY_NUM0;
+
+		// keycode là mã bàn phím tương ứng của SDL
 		switch(keycode)
 		{
 			case 0x30: return Mobile.KEY_NUM0;
@@ -677,7 +736,7 @@ public class Anbu
 					soundLevel-=20;
 				else
 					soundLevel=0;
-				//System.out.println("音量:"+soundLevel);
+				//System.out.println("Âm lượng:"+soundLevel);
 				//Audio.setVol(soundLevel);
 				config.settings.put("sound", String.valueOf(soundLevel));
 				config.saveConfig();
@@ -690,10 +749,10 @@ public class Anbu
 				//Audio.setVol(soundLevel);
 				config.settings.put("sound", String.valueOf(soundLevel));
 				config.saveConfig();
-				//System.out.println("音量:"+soundLevel);
+				//System.out.println("Âm lượng:"+soundLevel);
 				break;
 
-			// Inverted Num Pad 数字小键盘
+			// Inverted Num Pad — Bàn phím số nhỏ
 			case 0x40000059: return Mobile.KEY_NUM7; // SDLK_KP_1
 			case 0x4000005A: return Mobile.KEY_NUM8; // SDLK_KP_2
 			case 0x4000005B: return Mobile.KEY_NUM9; // SDLK_KP_3
@@ -706,7 +765,7 @@ public class Anbu
 			case 0x40000062: return Mobile.KEY_NUM0; // SDLK_KP_0
 			
 			case 0x63://c
-				//切换按键模式
+				// Chuyển chế độ phím
 				
 				useFlag=(useFlag+1)%5;
 				if(useFlag==0)

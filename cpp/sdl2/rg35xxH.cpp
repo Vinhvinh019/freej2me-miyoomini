@@ -44,7 +44,7 @@ along with FreeJ2ME.  If not, see http://www.gnu.org/licenses/
 #define M_DOWN 0x12
 #define M_LEFT 0x13
 #define M_RIGHT 0x14
-#define M_QUIT2 8
+#define M_QUIT2 0x10
 #define M_VolP 0xe
 #define M_VolS 0xd
 
