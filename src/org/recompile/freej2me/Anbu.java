@@ -158,13 +158,20 @@ public class Anbu
 			java.awt.Font tmpFont = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new File("./font.ttf"));
                 
 			// Thiết lập kích thước phông chữ
-			globalFont = tmpFont.deriveFont(java.awt.Font.PLAIN,12f); // 12f biểu thị kích thước 12
+			globalFont = tmpFont.deriveFont(java.awt.Font.PLAIN,10f); // 10f biểu thị kích thước 10
 		}
 		catch (Exception e) {
 			System.err.println("Tải file phông chữ thất bại, sử dụng phông mặc định: " + e.getMessage());
-			globalFont = new java.awt.Font("MiSans Normal", java.awt.Font.PLAIN,  12);
+			globalFont = new java.awt.Font("MiSans Normal", java.awt.Font.PLAIN,  10);
         }
 		return globalFont;
+	}
+	public static int CurrentFontSize = 12;
+	public static void ChangeFontSize(int size)
+	{
+		java.awt.Font currentFont = getFont();
+		globalFont = currentFont.deriveFont(java.awt.Font.PLAIN, (float)size);
+		CurrentFontSize = size;
 	}
 	public int L1,
 L2,
@@ -618,11 +625,14 @@ B;
 		} // timer
 	} // sdl
 	
+	public static Boolean showKeyCode=false;
 	private int getMobileKey(int keycode)
 	{	
+		if (showKeyCode) {
+			overlayText = "Mã phím:"+keycode;
+			System.out.println("Mã phím:"+keycode);
+		}
 		
-		overlayText = "Mã phím:"+keycode;
-		System.out.println("Mã phím:"+keycode);
 		if(useFlag==1)
 		{
 			switch(keycode)
@@ -691,10 +701,16 @@ B;
 		
 		if(keycode == L1) return Mobile.KEY_NUM7;
 		else if(keycode == L2) return Mobile.KEY_NUM1;
-		else if(keycode == L3) return Mobile.NOKIA_SOFT1;
+		else if(keycode == L3) {
+			ChangeFontSize(CurrentFontSize-1);
+			return 0;
+		}
 		else if(keycode == R1) return Mobile.KEY_NUM9;
 		else if(keycode == R2) return Mobile.KEY_NUM3;
-		else if(keycode == R3) return Mobile.NOKIA_SOFT2;
+		else if(keycode == R3) {
+			ChangeFontSize(CurrentFontSize+1);
+			return 0;
+		}
 		else if(keycode == Select) return Mobile.NOKIA_SOFT1;
 		else if(keycode == Start) return Mobile.NOKIA_SOFT2;
 		else if(keycode == X) return Mobile.KEY_POUND;
@@ -714,7 +730,7 @@ B;
 			case 0x36: return Mobile.KEY_NUM6;
 			case 0x37: return Mobile.KEY_NUM7;
 			case 0x38: return Mobile.KEY_NUM8;
-			case 0x39: return Mobile.KEY_NUM9;
+			case 0x39: showKeyCode=!showKeyCode;overlayText=null; return 0;
 			case 0x2A: return Mobile.KEY_STAR;//*
 			case 0x23: return Mobile.KEY_POUND;//#
 
