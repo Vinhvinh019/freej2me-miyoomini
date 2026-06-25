@@ -165,4 +165,71 @@ public class Mobile
 	{
 		return platform.loader.getMIDletResourceAsStream(resource);
 	}
+
+	private static class TimeState {
+		final double speedMultiplier;
+		final long lastRealTime;
+		final long lastVirtualTime;
+		final long lastNanoReal;
+		final long lastNanoVirtual;
+
+		TimeState(double speedMultiplier, long lastRealTime, long lastVirtualTime, long lastNanoReal, long lastNanoVirtual) {
+			this.speedMultiplier = speedMultiplier;
+			this.lastRealTime = lastRealTime;
+			this.lastVirtualTime = lastVirtualTime;
+			this.lastNanoReal = lastNanoReal;
+			this.lastNanoVirtual = lastNanoVirtual;
+		}
+	}
+
+	private static volatile TimeState timeState = new TimeState(
+		1.0, 
+		System.currentTimeMillis(), 
+		System.currentTimeMillis(), 
+		System.nanoTime(), 
+		System.nanoTime()
+	);
+
+	public static void setSpeedMultiplier(double speed) {
+		synchronized (Mobile.class) {
+			TimeState current = timeState;
+			long nowReal = System.currentTimeMillis();
+			long elapsedReal = nowReal - current.lastRealTime;
+			long nowVirtual = current.lastVirtualTime + (long) (elapsedReal * current.speedMultiplier);
+
+			long nowNanoReal = System.nanoTime();
+			long elapsedNanoReal = nowNanoReal - current.lastNanoReal;
+			long nowNanoVirtual = current.lastNanoVirtual + (long) (elapsedNanoReal * current.speedMultiplier);
+
+			timeState = new TimeState(speed, nowReal, nowVirtual, nowNanoReal, nowNanoVirtual);
+		}
+	}
+
+	public static double getSpeedMultiplier() {
+		return timeState.speedMultiplier;
+	}
+
+	public static void sleep(long millis) throws InterruptedException {
+		Thread.sleep((long) (millis / timeState.speedMultiplier));
+	}
+
+	public static void sleep(long millis, int nanos) throws InterruptedException {
+		long totalNanos = millis * 1000000L + nanos;
+		long scaledNanos = (long) (totalNanos / timeState.speedMultiplier);
+		Thread.sleep(scaledNanos / 1000000L, (int) (scaledNanos % 1000000L));
+	}
+
+	public static long currentTimeMillis() {
+		TimeState state = timeState;
+		long nowReal = System.currentTimeMillis();
+		long elapsedReal = nowReal - state.lastRealTime;
+		return state.lastVirtualTime + (long) (elapsedReal * state.speedMultiplier);
+	}
+
+	public static long nanoTime() {
+		TimeState state = timeState;
+		long nowNanoReal = System.nanoTime();
+		long elapsedNanoReal = nowNanoReal - state.lastNanoReal;
+		return state.lastNanoVirtual + (long) (elapsedNanoReal * state.speedMultiplier);
+	}
 }

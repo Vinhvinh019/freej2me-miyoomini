@@ -40,6 +40,7 @@ Nếu thiếu thư viện khi `javac` chạy, kiểm tra thư mục `lib/` và `
 ## 5) Build `sdl_interface`
 - B. Cross‑compile cho RG35XX‑H (ARM64) — dùng file target `rg35xxH.cpp`:
 ```bash
+cd freej2me-miyoomini/cpp/sdl2/
 export CC=aarch64-linux-gnu-gcc
 export CXX=aarch64-linux-gnu-g++
 export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig

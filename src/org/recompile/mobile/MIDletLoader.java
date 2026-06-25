@@ -340,6 +340,58 @@ public class MIDletLoader extends URLClassLoader
 		}
 	}
 
+	public void pause()
+	{
+		if (mainInst == null || mainClass == null) {
+			return;
+		}
+		try {
+			Method pause = mainClass.getDeclaredMethod("pauseApp");
+			pause.setAccessible(true);
+			pause.invoke(mainInst);
+			System.out.println("MIDlet paused");
+		} catch (Exception e) {
+			try {
+				Class<?> superClass = mainClass.getSuperclass();
+				if (superClass != null) {
+					Method pause = superClass.getDeclaredMethod("pauseApp");
+					pause.setAccessible(true);
+					pause.invoke(mainInst);
+					System.out.println("MIDlet paused via superclass");
+				}
+			} catch (Exception ex) {
+				System.out.println("Can't find/invoke pauseApp Method");
+				ex.printStackTrace();
+			}
+		}
+	}
+
+	public void resume()
+	{
+		if (mainInst == null || mainClass == null) {
+			return;
+		}
+		try {
+			Method start = mainClass.getDeclaredMethod("startApp");
+			start.setAccessible(true);
+			start.invoke(mainInst);
+			System.out.println("MIDlet resumed");
+		} catch (Exception e) {
+			try {
+				Class<?> superClass = mainClass.getSuperclass();
+				if (superClass != null) {
+					Method start = superClass.getDeclaredMethod("startApp");
+					start.setAccessible(true);
+					start.invoke(mainInst);
+					System.out.println("MIDlet resumed via superclass");
+				}
+			} catch (Exception ex) {
+				System.out.println("Can't find/invoke startApp Method (resume)");
+				ex.printStackTrace();
+			}
+		}
+	}
+
 	private void loadManifest()
 	{
 		

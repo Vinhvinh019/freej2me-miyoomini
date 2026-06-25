@@ -56,6 +56,15 @@ public class MyMethodVisitor extends MethodVisitor {
 	public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean itf) {
 		//System.out.println(owner+":"+name);
 		switch (owner) {
+			case "java/lang/System":
+				if (name.equals("currentTimeMillis")) {
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "currentTimeMillis", "()J", false);
+					return;
+				} else if (name.equals("nanoTime")) {
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "nanoTime", "()J", false);
+					return;
+				}
+				break;
 			case "java/lang/Class":
 				if (name.equals("getResourceAsStream")) {
 					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", name, "(Ljava/lang/Class;Ljava/lang/String;)Ljava/io/InputStream;", itf);
@@ -65,7 +74,10 @@ public class MyMethodVisitor extends MethodVisitor {
 			case "java/lang/Thread":
 				if (name.equals("yield")) {
 					mv.visitLdcInsn(1L);
-					mv.visitMethodInsn(opcode, owner, "sleep", "(J)V", false);
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "sleep", "(J)V", false);
+					return;
+				} else if (name.equals("sleep")) {
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "sleep", desc, false);
 					return;
 				}
 				break;

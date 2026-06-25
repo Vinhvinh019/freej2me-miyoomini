@@ -293,9 +293,9 @@ void rot2(unsigned char* src,unsigned char*dest,int w,int h)
 void drawFrame(unsigned char *frame, SDL_Texture *mTexture,size_t pitch, SDL_Rect *dest, int interFrame = 16)
 {
 	//Cutoff rendering at 60fps，毫秒
-	if (SDL_GetTicks() - last_time < interFrame) {
-		return;
-	}
+	//if (SDL_GetTicks() - last_time < interFrame) {
+	//	return;
+	//}
 
 	last_time = SDL_GetTicks();
 
@@ -316,7 +316,7 @@ void drawFrame(unsigned char *frame, SDL_Texture *mTexture,size_t pitch, SDL_Rec
 }
 
 /******************************************************** Processing Function */
-void init()
+void init(int scale_quality = 0)
 {
 	if (source_width == 0 || source_height == 0)
 	{
@@ -346,8 +346,9 @@ void init()
 	
 	printf("轴数量:%d 按钮数量:%d 轨迹球数量:%d hat数量:%d\n",SDL_JoystickNumAxes(g_joystick),SDL_JoystickNumButtons(g_joystick),SDL_JoystickNumBalls(g_joystick),SDL_JoystickNumHats(g_joystick));
 
-
-	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "best");
+	printf("scale_quality=%d\n", scale_quality);
+	printf("scale_quality=%d\n", scale_quality);
+	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, scale_quality == 1 ? "best" : "0");
 
 	int window_flag = SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN;
 	
@@ -1032,11 +1033,15 @@ int loadConfig() {
     fseek(file, 0, SEEK_SET);
  
     // 读取文件内容到字符串
-    char *data = (char*)malloc(length + 1);
-    fread(data, 1, length, file);
-    data[length] = '\0';
-    fclose(file);
- 
+	char *data = (char*)malloc(length + 1);
+	size_t read_count = fread(data, 1, length, file);
+	fclose(file);
+	if (read_count != (size_t)length) {
+		std::cout << "读取keymap配置文件失败" << std::endl;
+		free(data);
+		return -1;
+	}
+	data[length] = '\0';
     // 解析JSON字符串
     cJSON *json = cJSON_Parse(data);
     if (json == NULL) {
@@ -1103,10 +1108,15 @@ int loadConfig() {
 /*********************************************************************** Main */
 int main(int argc, char* argv[])
 {
-	if(argc==3)
+	int scale_quality = 0;
+	if(argc >= 3)
 	{
 		source_width = atoi(argv[1]);
 		source_height = atoi(argv[2]);
+		if(argc >= 4)
+		{
+			scale_quality = atoi(argv[3]);
+		}
 		
 		display_width = 640;
 		display_height = 480;
@@ -1117,7 +1127,7 @@ int main(int argc, char* argv[])
 	}
 	
 	loadConfig();
-	init();
+	init(scale_quality);
 	
 	initButtonStates();
 	

@@ -18,10 +18,13 @@
     </path>
 
 	<echo message="FreeJ2ME - | SDL" />
+	<delete dir="build/classes"/>
 	<mkdir dir="build/classes"/>
 	<javac
 		srcdir="src"
 		destdir="build/classes"
+		source="17"
+		target="17"
 		includeantruntime="false"
 		debug="false"
 		debuglevel="lines,vars,source"
