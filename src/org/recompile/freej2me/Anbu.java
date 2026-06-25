@@ -79,7 +79,8 @@ public class Anbu {
 	private volatile boolean popupShowing = false;
 	private volatile boolean guideShowing = false;
 	private long hotkeyPressTime = 0;
-	private boolean configuringKeys = false;
+	private volatile boolean configuringKeys = false;
+	private volatile boolean configCancelled = false;
 	private int currentKeyIndex = 0;
 	private final String[] keyNames = {
 			"Up", "Down", "Left", "Right",
@@ -475,6 +476,7 @@ public class Anbu {
 		System.out.println("Starting key configuration wizard...");
 		popupShowing = true;
 		System.out.println("popupShowing " + popupShowing);
+		configCancelled = false;
 		while (configuringKeys && currentKeyIndex < keyNames.length) {
 			drawConfigScreen();
 			try {
@@ -483,7 +485,11 @@ public class Anbu {
 				// ignore
 			}
 		}
-		saveKeyConfigFile();
+		if (!configCancelled) {
+			saveKeyConfigFile();
+		} else {
+			System.out.println("Key configuration cancelled, not saving.");
+		}
 		popupShowing = false;
 		System.out.println("popupShowing " + popupShowing);
 		configuringKeys = false;
@@ -633,11 +639,12 @@ public class Anbu {
 	}
 
 	private boolean isValidHotkey(int keycode) {
-		return keycode == 9 || keycode == 55 || keycode == 100 || keycode == 117 || keycode == 51 || keycode == 49;
+		return keycode == 9 || keycode == 55 || keycode == 100 || keycode == 117 || keycode == 51 || keycode == 49
+				|| keycode == 13;
 	}
 
 	private void showHotkeyGuide() {
-		if (configuringKeys) {
+		if (configuringKeys || popupShowing) {
 			return;
 		}
 		guideShowing = true;
@@ -647,6 +654,10 @@ public class Anbu {
 		}
 		try {
 			while (guideShowing) {
+				if (configuringKeys || popupShowing) {
+					guideShowing = false;
+					break;
+				}
 				drawHotkeyGuideScreen();
 				try {
 					Thread.sleep(100);
@@ -712,11 +723,12 @@ public class Anbu {
 					{ "L1", "Giảm tốc độ" },
 					{ "R1", "Tăng tốc độ" },
 					{ "X", "Mượt hình ảnh (On/Off)" },
-					{ "A", "Hiển thị mã phím" }
+					{ "A", "Hiển thị mã phím" },
+					{ "B", "Cấu hình lại phím" }
 			};
 
-			int startY = subY + (int) (lcdHeight * 0.07);
-			int rowHeight = (int) (lcdHeight * 0.085);
+			int startY = subY + (int) (lcdHeight * 0.05);
+			int rowHeight = (int) (lcdHeight * 0.075);
 			int col1X = padding + (int) (lcdWidth * 0.12);
 			int col2X = padding + (int) (lcdWidth * 0.42);
 
@@ -975,18 +987,34 @@ public class Anbu {
 										} else {
 											final long pressTime = System.currentTimeMillis();
 											hotkeyPressTime = pressTime;
-											new Thread(new Runnable() {
-												public void run() {
-													try {
-														Thread.sleep(500);
-														if (hotKeyPress && hotkeyPressTime == pressTime && !guideShowing
-																&& !configuringKeys) {
-															showHotkeyGuide();
+											if (configuringKeys) {
+												new Thread(new Runnable() {
+													public void run() {
+														try {
+															Thread.sleep(2000);
+															if (hotKeyPress && hotkeyPressTime == pressTime && configuringKeys) {
+																System.out.println("Hotkey held for 2 seconds during configuration. Cancelling...");
+																configCancelled = true;
+																configuringKeys = false;
+															}
+														} catch (Exception e) {
 														}
-													} catch (Exception e) {
 													}
-												}
-											}).start();
+												}).start();
+											} else {
+												new Thread(new Runnable() {
+													public void run() {
+														try {
+															Thread.sleep(500);
+															if (hotKeyPress && hotkeyPressTime == pressTime && !guideShowing
+																	&& !configuringKeys && !popupShowing) {
+																showHotkeyGuide();
+															}
+														} catch (Exception e) {
+														}
+													}
+												}).start();
+											}
 										}
 										return;
 									}
@@ -1133,6 +1161,20 @@ public class Anbu {
 			showKey = !showKey;
 			OverlayText.show("showKey: " + showKey);
 			System.out.println("ShowKey: " + showKey);
+		} else if (keycode == 13) {
+			new Thread(new Runnable() {
+				public void run() {
+					configuringKeys = true;
+					currentKeyIndex = 0;
+					if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+						Mobile.getPlatform().loader.pause();
+					}
+					runKeyConfigWizard();
+					if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+						Mobile.getPlatform().loader.resume();
+					}
+				}
+			}).start();
 		}
 	}
 
@@ -1430,6 +1472,14 @@ public class Anbu {
 			screenRotation = 3;
 		else if (screenRotation > 3)
 			screenRotation = 0;
+		if (configuringKeys) {
+			configCancelled = true;
+			configuringKeys = false;
+			try {
+				Thread.sleep(100);
+			} catch (Exception e) {
+			}
+		}
 
 		config.settings.put("rotation_" + lcdWidth + "x" + lcdHeight, String.valueOf(screenRotation));
 		config.saveConfig();
@@ -1437,13 +1487,17 @@ public class Anbu {
 		sdl.restart();
 		GetConfigKey();
 		if (configuringKeys) {
-			if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-				Mobile.getPlatform().loader.pause();
-			}
-			runKeyConfigWizard();
-			if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-				Mobile.getPlatform().loader.resume();
-			}
+			new Thread(new Runnable() {
+				public void run() {
+					if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+						Mobile.getPlatform().loader.pause();
+					}
+					runKeyConfigWizard();
+					if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+						Mobile.getPlatform().loader.resume();
+					}
+				}
+			}).start();
 		}
 	}
 }
