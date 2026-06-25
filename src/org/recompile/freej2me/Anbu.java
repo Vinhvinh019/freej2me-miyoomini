@@ -76,6 +76,9 @@ public class Anbu {
 		}
 	}
 
+	private volatile boolean popupShowing = false;
+	private volatile boolean guideShowing = false;
+	private long hotkeyPressTime = 0;
 	private boolean configuringKeys = false;
 	private int currentKeyIndex = 0;
 	private final String[] keyNames = {
@@ -207,7 +210,6 @@ public class Anbu {
 
 		lcdWidth = Integer.parseInt(args[1]);
 		lcdHeight = Integer.parseInt(args[2]);
-		GetConfigKey();
 		String appname = "";
 		String[] js = args[0].split("/");
 		if (js.length > 0) {
@@ -227,6 +229,7 @@ public class Anbu {
 		config = new SDLConfig();
 		config.init(appname + lcdWidth + lcdHeight);
 		settingsChanged();
+		GetConfigKey();
 		if (config.settings.getOrDefault("scaleQuality", "0").equals("1")) {
 			scaleQuality = 1;
 		}
@@ -238,7 +241,7 @@ public class Anbu {
 		painter = new Runnable() {
 
 			public void run() {
-				if (configuringKeys) {
+				if (popupShowing || guideShowing) {
 					return;
 				}
 				try {
@@ -376,7 +379,7 @@ public class Anbu {
 						public void run() {
 							// Mã thực thi bởi luồng
 							try {
-								Thread.sleep(2000); // Dừng 2 giây
+								Thread.sleep(1000); // Dừng 1 giây
 							} catch (InterruptedException e) {
 								e.printStackTrace();
 							}
@@ -440,7 +443,8 @@ public class Anbu {
 				// Load default
 				loadDefaultKeys();
 			}
-
+			currentKeyIndex = 0;
+			configuringKeys = false;
 		} else {
 			loadDefaultKeys();
 			currentKeyIndex = 0;
@@ -469,6 +473,8 @@ public class Anbu {
 
 	private void runKeyConfigWizard() {
 		System.out.println("Starting key configuration wizard...");
+		popupShowing = true;
+		System.out.println("popupShowing " + popupShowing);
 		while (configuringKeys && currentKeyIndex < keyNames.length) {
 			drawConfigScreen();
 			try {
@@ -478,6 +484,8 @@ public class Anbu {
 			}
 		}
 		saveKeyConfigFile();
+		popupShowing = false;
+		System.out.println("popupShowing " + popupShowing);
 		configuringKeys = false;
 	}
 
@@ -624,6 +632,189 @@ public class Anbu {
 		}
 	}
 
+	private boolean isValidHotkey(int keycode) {
+		return keycode == 9 || keycode == 55 || keycode == 100 || keycode == 117 || keycode == 51 || keycode == 49;
+	}
+
+	private void showHotkeyGuide() {
+		if (configuringKeys) {
+			return;
+		}
+		guideShowing = true;
+		System.out.println("guideShowing " + guideShowing);
+		if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+			Mobile.getPlatform().loader.pause();
+		}
+		try {
+			while (guideShowing) {
+				drawHotkeyGuideScreen();
+				try {
+					Thread.sleep(100);
+				} catch (InterruptedException e) {
+				}
+			}
+		} finally {
+			guideShowing = false;
+			System.out.println("guideShowing " + guideShowing);
+			if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+				Mobile.getPlatform().loader.resume();
+			}
+		}
+	}
+
+	private void drawHotkeyGuideScreen() {
+		try {
+			BufferedImage img = new BufferedImage(lcdWidth, lcdHeight, BufferedImage.TYPE_INT_RGB);
+			java.awt.Graphics2D g = img.createGraphics();
+
+			// Premium dark theme background
+			g.setColor(new java.awt.Color(20, 24, 35));
+			g.fillRect(0, 0, lcdWidth, lcdHeight);
+
+			// Draw a nice rounded box/border for the table
+			int padding = (int) (lcdWidth * 0.05);
+			g.setColor(new java.awt.Color(35, 45, 65));
+			g.fillRoundRect(padding, padding, lcdWidth - 2 * padding, lcdHeight - 2 * padding, 15, 15);
+			g.setColor(new java.awt.Color(60, 80, 110));
+			g.setStroke(new java.awt.BasicStroke(2));
+			g.drawRoundRect(padding, padding, lcdWidth - 2 * padding, lcdHeight - 2 * padding, 15, 15);
+
+			// Title
+			g.setColor(new java.awt.Color(255, 215, 0)); // Gold
+			java.awt.Font titleFont = getFont().deriveFont(java.awt.Font.BOLD, (float) (lcdHeight * 0.06));
+			g.setFont(titleFont);
+			String title = "PHÍM TẮT CHỨC NĂNG";
+			java.awt.FontMetrics fm = g.getFontMetrics();
+			int titleX = (lcdWidth - fm.stringWidth(title)) / 2;
+			int titleY = padding + (int) (lcdHeight * 0.08);
+			g.drawString(title, titleX, titleY);
+
+			// Subtitle
+			g.setColor(java.awt.Color.LIGHT_GRAY);
+			java.awt.Font subtitleFont = getFont().deriveFont(java.awt.Font.PLAIN, (float) (lcdHeight * 0.035));
+			g.setFont(subtitleFont);
+			String subtitle = "(Giữ nút Hotkey và nhấn)";
+			fm = g.getFontMetrics();
+			int subX = (lcdWidth - fm.stringWidth(subtitle)) / 2;
+			int subY = titleY + (int) (lcdHeight * 0.055);
+			g.drawString(subtitle, subX, subY);
+
+			// Instructions / Keys guide
+			g.setColor(java.awt.Color.WHITE);
+			java.awt.Font textFont = getFont().deriveFont(java.awt.Font.PLAIN, (float) (lcdHeight * 0.035));
+			g.setFont(textFont);
+			fm = g.getFontMetrics();
+
+			// Define hotkey items
+			String[][] items = {
+					{ "Start", "Xoay màn hình (+)" },
+					{ "Select", "Xoay màn hình (-)" },
+					{ "L1", "Giảm tốc độ" },
+					{ "R1", "Tăng tốc độ" },
+					{ "X", "Mượt hình ảnh (On/Off)" },
+					{ "A", "Hiển thị mã phím" }
+			};
+
+			int startY = subY + (int) (lcdHeight * 0.07);
+			int rowHeight = (int) (lcdHeight * 0.085);
+			int col1X = padding + (int) (lcdWidth * 0.12);
+			int col2X = padding + (int) (lcdWidth * 0.42);
+
+			for (int i = 0; i < items.length; i++) {
+				int y = startY + i * rowHeight;
+
+				// Draw row background for alternating rows
+				if (i % 2 == 0) {
+					g.setColor(new java.awt.Color(45, 57, 82));
+					g.fillRect(padding + 5, y, lcdWidth - 2 * padding - 10, rowHeight);
+				}
+
+				// Draw Key in Cyan
+				g.setColor(new java.awt.Color(0, 220, 255)); // Cyan
+				g.setFont(getFont().deriveFont(java.awt.Font.BOLD, (float) (lcdHeight * 0.04)));
+				g.drawString(items[i][0], col1X, y + (rowHeight / 2) + (fm.getAscent() / 2) - 2);
+
+				// Draw description in White
+				g.setColor(java.awt.Color.WHITE);
+				g.setFont(textFont);
+				g.drawString(items[i][1], col2X, y + (rowHeight / 2) + (fm.getAscent() / 2) - 2);
+			}
+
+			// Footer instruction
+			g.setColor(java.awt.Color.LIGHT_GRAY);
+			java.awt.Font footerFont = getFont().deriveFont(java.awt.Font.ITALIC, (float) (lcdHeight * 0.035));
+			g.setFont(footerFont);
+			fm = g.getFontMetrics();
+			String footer = "Thả nút Hotkey để quay lại game";
+			int footerX = (lcdWidth - fm.stringWidth(footer)) / 2;
+			int footerY = lcdHeight - padding - (int) (lcdHeight * 0.04);
+			g.drawString(footer, footerX, footerY);
+
+			g.dispose();
+
+			// Convert BufferedImage to RGB565 byte array and send to SDL
+			int[] data = new int[lcdWidth * lcdHeight];
+			img.getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
+
+			byte[] frame = new byte[lcdWidth * lcdHeight * 2];
+			int W = lcdWidth;
+			int H = lcdHeight;
+			if (screenRotation == 0) {
+				for (int i = 0; i < data.length; i++) {
+					byte R = (byte) (data[i] >> 16);
+					byte G = (byte) (data[i] >> 8);
+					byte B = (byte) (data[i]);
+
+					R = (byte) (R >> 3);
+					G = (byte) (G >> 2);
+					B = (byte) (B >> 3);
+					short tmp = (short) (R << 11 & 0xF800
+							| G << 5 & 0x07E0
+							| B & 0x001f);
+
+					frame[2 * i] = (byte) (tmp & 0x00FF);
+					frame[2 * i + 1] = (byte) ((tmp >> 8) & 0x00FF);
+				}
+			} else {
+				for (int y = 0; y < H; y++) {
+					for (int x = 0; x < W; x++) {
+						int rgb = data[y * W + x];
+						byte R = (byte) (rgb >> 16);
+						byte G = (byte) (rgb >> 8);
+						byte B = (byte) (rgb);
+
+						R = (byte) (R >> 3);
+						G = (byte) (G >> 2);
+						B = (byte) (B >> 3);
+						short tmp = (short) (R << 11 & 0xF800
+								| G << 5 & 0x07E0
+								| B & 0x001f);
+
+						int dest_idx;
+						if (screenRotation == 1) {
+							dest_idx = x * H + (H - 1 - y);
+						} else if (screenRotation == 2) {
+							dest_idx = (H - 1 - y) * W + (W - 1 - x);
+						} else { // 3
+							dest_idx = (W - 1 - x) * H + y;
+						}
+
+						frame[2 * dest_idx] = (byte) (tmp & 0x00FF);
+						frame[2 * dest_idx + 1] = (byte) ((tmp >> 8) & 0x00FF);
+					}
+				}
+			}
+
+			if (sdl.frame != null) {
+				sdl.frame.write(frame);
+				sdl.frame.flush();
+			}
+		} catch (Throwable t) {
+			System.err.println("Exception in drawHotkeyGuideScreen: " + t.getMessage());
+			t.printStackTrace();
+		}
+	}
+
 	private void handleConfigKey(int code) {
 		if (currentKeyIndex < keyNames.length) {
 			configuredKeys[currentKeyIndex] = code;
@@ -660,6 +851,8 @@ public class Anbu {
 		} else if (phone.equals("m")) {
 			/* Mobile.motorola = true; useMotorolaControls = true; */ useFlag = 4;
 		}
+
+		screenRotation = Integer.parseInt(config.settings.getOrDefault("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
 	}
 
 	private class SDL {
@@ -777,8 +970,27 @@ public class Anbu {
 									if (code == 57) {
 										hotKeyPress = isPressed;
 										System.out.println("Hotkey: " + hotKeyPress);
+										if (!isPressed) {
+											guideShowing = false;
+										} else {
+											final long pressTime = System.currentTimeMillis();
+											hotkeyPressTime = pressTime;
+											new Thread(new Runnable() {
+												public void run() {
+													try {
+														Thread.sleep(500);
+														if (hotKeyPress && hotkeyPressTime == pressTime && !guideShowing
+																&& !configuringKeys) {
+															showHotkeyGuide();
+														}
+													} catch (Exception e) {
+													}
+												}
+											}).start();
+										}
 										return;
 									}
+
 									if (code == 0x1B || code == -1 || code == 0x4000004a) {
 										Mobile.destroy();
 										sdl.stop();
@@ -800,7 +1012,14 @@ public class Anbu {
 									}
 
 									if (hotKeyPress && isPressed) {
+										if (guideShowing && isValidHotkey(lastPressedCode)) {
+											guideShowing = false;
+										}
 										executeHotkey(lastPressedCode);
+										return;
+									}
+
+									if (guideShowing) {
 										return;
 									}
 									if (configuringKeys) {
@@ -1211,6 +1430,9 @@ public class Anbu {
 			screenRotation = 3;
 		else if (screenRotation > 3)
 			screenRotation = 0;
+
+		config.settings.put("rotation_" + lcdWidth + "x" + lcdHeight, String.valueOf(screenRotation));
+		config.saveConfig();
 
 		sdl.restart();
 		GetConfigKey();
