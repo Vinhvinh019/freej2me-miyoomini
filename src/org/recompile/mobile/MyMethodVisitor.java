@@ -54,7 +54,12 @@ public class MyMethodVisitor extends MethodVisitor {
 
 	@Override
 	public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean itf) {
-		//System.out.println(owner+":"+name);
+		if (name.equals("wait") && (desc.equals("(J)V") || desc.equals("(JI)V"))) {
+			mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "wait",
+					"(Ljava/lang/Object;" + desc.substring(1), false);
+			return;
+		}
+		// System.out.println(owner+":"+name);
 		switch (owner) {
 			case "java/lang/System":
 				if (name.equals("currentTimeMillis")) {
@@ -67,7 +72,8 @@ public class MyMethodVisitor extends MethodVisitor {
 				break;
 			case "java/lang/Class":
 				if (name.equals("getResourceAsStream")) {
-					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", name, "(Ljava/lang/Class;Ljava/lang/String;)Ljava/io/InputStream;", itf);
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", name,
+							"(Ljava/lang/Class;Ljava/lang/String;)Ljava/io/InputStream;", itf);
 					return;
 				}
 				break;
@@ -131,71 +137,64 @@ public class MyMethodVisitor extends MethodVisitor {
 					name = "setListenerCompat";
 				}
 				break;
-			/* case "java/lang/System":
-				if (opcode == INVOKESTATIC && name.equals("getProperty")) {
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletSystem", name, desc, itf);
-					return;
-				}
-				break; */
+			/*
+			 * case "java/lang/System":
+			 * if (opcode == INVOKESTATIC && name.equals("getProperty")) {
+			 * mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletSystem", name,
+			 * desc, itf);
+			 * return;
+			 * }
+			 * break;
+			 */
 			case "java/util/Timer":
 				owner = "javax/microedition/shell/custom/Timer";
 				break;
 			case "java/util/TimerTask":
 				owner = "javax/microedition/shell/custom/TimerTask";
 				break;
-			/* case "javax/microedition/m3g/Graphics3D":
-				if(name.equals("releaseTarget"))
-				{
-					name = "releaseTarget0";
-				}
-				
-				break; */
-				
+			/*
+			 * case "javax/microedition/m3g/Graphics3D":
+			 * if(name.equals("releaseTarget"))
+			 * {
+			 * name = "releaseTarget0";
+			 * }
+			 * 
+			 * break;
+			 */
+
 			case "java/lang/Runtime":
-				if(name.equals("getRuntime"))
-				{
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, "()Ljavax/microedition/shell/MidletRuntime;",itf);
+				if (name.equals("getRuntime")) {
+					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name,
+							"()Ljavax/microedition/shell/MidletRuntime;", itf);
 					return;
-				}
-				else if(name.equals("totalMemory"))
-				{
-					//System.out.println("===runtime desc:"+desc+"->name:"+name);
-					
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc,itf);
+				} else if (name.equals("totalMemory")) {
+					// System.out.println("===runtime desc:"+desc+"->name:"+name);
+
+					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc, itf);
 					return;
-				}
-				else if(name.equals("gc"))
-				{
-					//System.out.println("===runtime desc:"+desc+"->name:"+name);
-					
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc,itf);
+				} else if (name.equals("gc")) {
+					// System.out.println("===runtime desc:"+desc+"->name:"+name);
+
+					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc, itf);
 					return;
-				}
-				else if(name.equals("exit"))
-				{
-					//System.out.println("===runtime desc:"+desc+"->name:"+name);
-					
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc,itf);
+				} else if (name.equals("exit")) {
+					// System.out.println("===runtime desc:"+desc+"->name:"+name);
+
+					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc, itf);
 					return;
-				}
-				else if(name.equals("freeMemory"))
-				{
-					//System.out.println("===runtime desc:"+desc+"->name:"+name);
-					
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc,itf);
+				} else if (name.equals("freeMemory")) {
+					// System.out.println("===runtime desc:"+desc+"->name:"+name);
+
+					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc, itf);
 					return;
-				}
-				else if(name.equals("maxMemory"))
-				{
-					//System.out.println("===runtime desc:"+desc+"->name:"+name);
-					
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc,itf);
+				} else if (name.equals("maxMemory")) {
+					// System.out.println("===runtime desc:"+desc+"->name:"+name);
+
+					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc, itf);
 					return;
 				}
 				break;
-				
-				
-				
+
 		}
 		desc = desc.replace("java/util/Timer", "javax/microedition/shell/custom/Timer");
 		mv.visitMethodInsn(opcode, owner, name, desc, itf);

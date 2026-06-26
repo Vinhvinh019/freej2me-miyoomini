@@ -240,12 +240,21 @@ public class Anbu {
 		// gc=canvas.createGraphics();
 
 		painter = new Runnable() {
+			private long lastFrameSentRealTime = 0;
 
 			public void run() {
 				if (popupShowing || guideShowing) {
 					return;
 				}
 				try {
+					double mult = org.recompile.mobile.Mobile.getSpeedMultiplier();
+					long now = System.currentTimeMillis();
+					if (mult > 1.0) {
+						if (now - lastFrameSentRealTime < 16) {
+							return;
+						}
+					}
+					lastFrameSentRealTime = now;
 					long last = fps - System.currentTimeMillis() - pretime;
 					if (last > 0) {
 						Thread.sleep(last);
@@ -992,8 +1001,10 @@ public class Anbu {
 													public void run() {
 														try {
 															Thread.sleep(2000);
-															if (hotKeyPress && hotkeyPressTime == pressTime && configuringKeys) {
-																System.out.println("Hotkey held for 2 seconds during configuration. Cancelling...");
+															if (hotKeyPress && hotkeyPressTime == pressTime
+																	&& configuringKeys) {
+																System.out.println(
+																		"Hotkey held for 2 seconds during configuration. Cancelling...");
 																configCancelled = true;
 																configuringKeys = false;
 															}
@@ -1006,7 +1017,8 @@ public class Anbu {
 													public void run() {
 														try {
 															Thread.sleep(500);
-															if (hotKeyPress && hotkeyPressTime == pressTime && !guideShowing
+															if (hotKeyPress && hotkeyPressTime == pressTime
+																	&& !guideShowing
 																	&& !configuringKeys && !popupShowing) {
 																showHotkeyGuide();
 															}
