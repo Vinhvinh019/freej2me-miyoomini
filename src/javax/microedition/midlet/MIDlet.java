@@ -50,7 +50,18 @@ public abstract class MIDlet
 
 	public String getAppProperty(String key)
 	{ 
-		return properties.get(key);
+		if (properties == null) {
+			return null;
+		}
+		String val = properties.get(key);
+		if (val == null && key != null) {
+			String lowerKey = key.toLowerCase();
+			if (lowerKey.contains("certificate") || lowerKey.contains("signature") || lowerKey.contains("rsa") || lowerKey.contains("sha1")) {
+				System.out.println("[MIDlet] Auto-spoofing signature/certificate check for key: " + key);
+				return "MIIB0zCCAXAGByqGSM44BAMwggFLAoGBAIIB0zCCAXAGByqGSM44BAM=";
+			}
+		}
+		return val;
 	}
 
 	public static void initAppProperties(HashMap<String, String> initProperties)

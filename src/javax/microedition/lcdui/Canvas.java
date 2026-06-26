@@ -158,8 +158,17 @@ public abstract class Canvas extends Displayable
 	public void pointerReleased(int x, int y) { }
 	
 
+	private boolean painting = false;
+	private boolean repaintPending = false;
+
 	public void repaint()
 	{
+		if (painting)
+		{
+			repaintPending = true;
+			return;
+		}
+		painting = true;
 		PlatformGraphics graphics;
 		try
 		{
@@ -172,23 +181,49 @@ public abstract class Canvas extends Displayable
 				Mobile.getPlatform().repaint(platformImage, 0, 0, width, height);
 			}
 		}
-		catch (Exception e)
+		catch (Throwable e)
 		{
 			System.out.print("Canvas repaint(): "+e.getMessage());
 			e.printStackTrace();
+		}
+		finally
+		{
+			painting = false;
+			if (repaintPending)
+			{
+				repaintPending = false;
+				repaint();
+			}
 		}
 	}
 
 	public void repaint(int x, int y, int width, int height)
 	{
-		PlatformGraphics graphics = platformImage.getGraphics();
-		graphics.reset();
-		paint(graphics);
-		
-		
-		if(Mobile.getDisplay().getCurrent() == this)
+		if (painting)
 		{
-			Mobile.getPlatform().repaint(platformImage, x, y, width, height);
+			repaintPending = true;
+			return;
+		}
+		painting = true;
+		try
+		{
+			PlatformGraphics graphics = platformImage.getGraphics();
+			graphics.reset();
+			paint(graphics);
+			
+			if(Mobile.getDisplay().getCurrent() == this)
+			{
+				Mobile.getPlatform().repaint(platformImage, x, y, width, height);
+			}
+		}
+		finally
+		{
+			painting = false;
+			if (repaintPending)
+			{
+				repaintPending = false;
+				repaint(x, y, width, height);
+			}
 		}
 	}
 

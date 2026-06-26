@@ -104,6 +104,7 @@ public class MIDletLoader extends URLClassLoader
 			properties.put("microedition.encoding", "UTF-8");
 			//properties.put("os.name", "Nokia7650");
 			properties.put("supports.mixing", "false");
+			loadJadAndAutoPopulate(urls);
 		}
 		catch (Exception e)
 		{
@@ -146,6 +147,7 @@ public class MIDletLoader extends URLClassLoader
 			properties.put("microedition.encoding", "UTF-8");
 			//properties.put("os.name", "Nokia7650");
 			properties.put("supports.mixing", "false");
+			loadJadAndAutoPopulate(urls);
 		}
 		catch (Exception e)
 		{
@@ -212,6 +214,7 @@ public class MIDletLoader extends URLClassLoader
 			properties.put("microedition.encoding", "UTF-8");
 			//properties.put("os.name", "Nokia7650");
 			properties.put("supports.mixing", "false");
+			loadJadAndAutoPopulate(urls);
 		}
 		catch (Exception e)
 		{
@@ -220,6 +223,77 @@ public class MIDletLoader extends URLClassLoader
 			return;
 		}
 
+	}
+
+	private void loadJadAndAutoPopulate(URL[] urls) {
+		if (urls == null || urls.length == 0) {
+			return;
+		}
+
+		// 1. Try to load adjacent JAD file
+		try {
+			String jarUrlStr = urls[0].toString();
+			if (jarUrlStr.endsWith(".jar")) {
+				String jadUrlStr = jarUrlStr.substring(0, jarUrlStr.length() - 4) + ".jad";
+				URL jadUrl = new URL(jadUrlStr);
+				InputStream is = jadUrl.openStream();
+				if (is != null) {
+					System.out.println("Found and loading JAD file: " + jadUrlStr);
+					BufferedReader br = new BufferedReader(new InputStreamReader(is, "UTF-8"));
+					String line;
+					ArrayList<String> lines = new ArrayList<String>();
+					while ((line = br.readLine()) != null) {
+						if (line.startsWith(" ")) {
+							if (!lines.isEmpty()) {
+								line = lines.get(lines.size() - 1) + line.trim();
+								lines.remove(lines.size() - 1);
+							}
+						}
+						lines.add(line);
+					}
+					br.close();
+					is.close();
+
+					for (String l : lines) {
+						int split = l.indexOf(":");
+						if (split > 0) {
+							String key = l.substring(0, split).trim();
+							String value = l.substring(split + 1).trim();
+							properties.put(key, value);
+							System.out.println("[MIDletLoader] JAD Property: " + key + " = " + value);
+						}
+					}
+				}
+			}
+		} catch (Exception e) {
+			// JAD doesn't exist or failed to load, ignore
+		}
+
+		// 2. Auto-populate MIDlet-Jar-Size if not present
+		if (!properties.containsKey("MIDlet-Jar-Size")) {
+			try {
+				if (urls[0].getProtocol().equals("file")) {
+					Path jarPath = Paths.get(urls[0].toURI());
+					long size = Files.size(jarPath);
+					properties.put("MIDlet-Jar-Size", String.valueOf(size));
+					System.out.println("[MIDletLoader] Auto-populated MIDlet-Jar-Size: " + size);
+				}
+			} catch (Exception ex) {
+				// Ignore
+			}
+		}
+
+		// 3. Auto-populate MIDlet-Jar-URL if not present
+		if (!properties.containsKey("MIDlet-Jar-URL")) {
+			try {
+				String path = urls[0].getPath();
+				String filename = path.substring(path.lastIndexOf('/') + 1);
+				properties.put("MIDlet-Jar-URL", filename);
+				System.out.println("[MIDletLoader] Auto-populated MIDlet-Jar-URL: " + filename);
+			} catch (Exception ex) {
+				// Ignore
+			}
+		}
 	}
 	
 	/* public static void copyDirectory(Path sourceDir, Path targetDir) throws IOException {
@@ -274,6 +348,7 @@ public class MIDletLoader extends URLClassLoader
 			constructor = mainClass.getConstructor();
 			constructor.setAccessible(true);
 
+			System.out.println("[MIDletLoader] properties being initialized in MIDlet: " + properties);
 			MIDlet.initAppProperties(properties);
 			mainInst = (MIDlet)constructor.newInstance();
 		}
@@ -446,27 +521,14 @@ public class MIDletLoader extends URLClassLoader
 				if(line.startsWith("MIDlet-1:"))
 				{
 					System.out.println(line);
-					line = line.substring(9);
-					parts = line.split(",");
+					String midletVal = line.substring(9);
+					parts = midletVal.split(",");
 					if(parts.length == 3)
 					{
 						name = parts[0].trim();
-					
-						/* if(!savepath.equals(""))
-						{
-							name=savepath;
-							name=Pinyin.ch2pinyin(savepath);
-						}
-						else
-						{
-							name=encodeHexString(name.getBytes());
-						} */
-						
 						icon = parts[1].trim();
 						className = parts[2].trim();
-						//suitename = name;
 					}
-					//System.out.println("Loading " + name);
 				}
 
 				split = line.indexOf(":");
@@ -661,7 +723,7 @@ public class MIDletLoader extends URLClassLoader
 			resource = name.replace(".", "/") + ".class";
 			//System.out.println("Instrumenting Class: "+resource);
 			stream = getMIDletResourceAsByteArray(resource);
-			code = MyProducer.instrument(stream);
+			code = MyProducer.instrument(stream, this);
 			return defineClass(name, code, 0, code.length);
 		}
 		catch (Exception e)
