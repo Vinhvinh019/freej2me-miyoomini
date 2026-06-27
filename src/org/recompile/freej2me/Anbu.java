@@ -41,12 +41,7 @@ import java.io.FileReader;
 public class Anbu {
 	public static void main(String[] args) {
 
-		try {
-			System.loadLibrary("audio");
-		} catch (UnsatisfiedLinkError e) {
-			System.err.println("Warning: Native audio library could not be loaded. Running without sound: " + e.getMessage());
-			Mobile.sound = false;
-		}
+		System.loadLibrary("audio");
 
 		Anbu app = new Anbu(args);
 
@@ -251,9 +246,6 @@ public class Anbu {
 				if (popupShowing || guideShowing) {
 					return;
 				}
-				if (!sdl.isAvailable) {
-					return;
-				}
 				try {
 					double mult = org.recompile.mobile.Mobile.getSpeedMultiplier();
 					long now = System.currentTimeMillis();
@@ -425,12 +417,7 @@ public class Anbu {
 			sdl.start();
 
 			if (configuringKeys) {
-				if (sdl.isAvailable) {
-					runKeyConfigWizard();
-				} else {
-					configuringKeys = false;
-					System.out.println("Headless mode: skipping key configuration wizard.");
-				}
+				runKeyConfigWizard();
 			}
 
 			// render();
@@ -897,13 +884,9 @@ public class Anbu {
 		private InputStream keys;
 		public volatile OutputStream frame;
 		public volatile boolean restarting = false;
-		public volatile boolean isAvailable = true;
 		// public BufferedReader processErrorOutput;
 
 		public void start() {
-			if (!isAvailable) {
-				return;
-			}
 			try {
 				int width = (screenRotation == 1 || screenRotation == 3) ? lcdHeight : lcdWidth;
 				int height = (screenRotation == 1 || screenRotation == 3) ? lcdWidth : lcdHeight;
@@ -949,12 +932,9 @@ public class Anbu {
 				keytimer.schedule(keytask, 0, 5); // Làm mới 5 ms
 
 			} catch (Exception e) {
-				System.out.println("Failed to start sdl_interface. Skipping interface...");
+				System.out.println("Failed to start sdl_interface");
 				System.out.println(e.getMessage());
-				isAvailable = false;
-				proc = null;
-				keys = null;
-				frame = null;
+				System.exit(0);
 			}
 		}
 

@@ -36,7 +36,7 @@ import org.objectweb.asm.MethodVisitor;
 import java.util.ArrayList;
 
 public class MyMethodVisitor extends MethodVisitor {
-	static boolean USE_PANIC_LOGGING = true;
+	static boolean USE_PANIC_LOGGING = false;
 	private final ArrayList<Label> exceptionHandlers = new ArrayList<>();
 
 	public MyMethodVisitor(MethodVisitor methodVisitor) {
