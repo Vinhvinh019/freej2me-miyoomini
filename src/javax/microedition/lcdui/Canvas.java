@@ -210,6 +210,7 @@ public abstract class Canvas extends Displayable {
 	}
 
 	private final ReentrantLock paintLock = new ReentrantLock();
+	private final Object stateLock = new Object();
 	private volatile boolean repaintPending = false;
 	private volatile boolean repaintFullPending = false;
 
@@ -224,16 +225,27 @@ public abstract class Canvas extends Displayable {
 
 	private void triggerRepaint(int x, int y, int w, int h) {
 		if (paintLock.isHeldByCurrentThread()) {
-			repaintPending = true;
+			synchronized (stateLock) {
+				repaintPending = true;
+			}
 			return;
 		}
-		paintLock.lock();
+
+		synchronized (stateLock) {
+			if (paintLock.isLocked()) {
+				repaintPending = true;
+				return;
+			}
+			paintLock.lock();
+		}
 
 		try {
 			int cx = x, cy = y, cw = w, ch = h;
 			boolean processed;
 			do {
-				repaintPending = false;
+				synchronized (stateLock) {
+					repaintPending = false;
+				}
 
 				PlatformGraphics graphics = platformImage.getGraphics();
 				graphics.reset();
@@ -250,16 +262,24 @@ public abstract class Canvas extends Displayable {
 					Mobile.getPlatform().repaint(platformImage, cx, cy, cw, ch);
 				}
 
-				processed = repaintPending;
-				if (processed) {
-					repaintFullPending = true;
+				synchronized (stateLock) {
+					processed = repaintPending;
+					if (processed) {
+						repaintFullPending = true;
+					} else {
+						paintLock.unlock();
+					}
 				}
 			} while (processed);
 		} catch (Throwable e) {
 			System.out.print("Canvas repaint(): " + e.getMessage());
 			e.printStackTrace();
 		} finally {
-			paintLock.unlock();
+			synchronized (stateLock) {
+				if (paintLock.isHeldByCurrentThread()) {
+					paintLock.unlock();
+				}
+			}
 		}
 	}
 
