@@ -19,6 +19,7 @@ package javax.microedition.lcdui;
 import org.recompile.mobile.Mobile;
 import org.recompile.mobile.PlatformImage;
 import org.recompile.mobile.PlatformGraphics;
+import java.util.concurrent.locks.ReentrantLock;
 
 
 public abstract class Canvas extends Displayable
@@ -158,28 +159,81 @@ public abstract class Canvas extends Displayable
 	public void pointerReleased(int x, int y) { }
 	
 
-	private boolean painting = false;
-	private boolean repaintPending = false;
+	private final ReentrantLock paintLock = new ReentrantLock();
+	private final Object stateLock = new Object();
+	private volatile boolean repaintPending = false;
+	private volatile boolean repaintFullPending = false;
 
 	public void repaint()
 	{
-		if (painting)
+		repaintFullPending = true;
+		triggerRepaint(0, 0, width, height);
+	}
+
+	public void repaint(int x, int y, int width, int height)
+	{
+		triggerRepaint(x, y, width, height);
+	}
+
+	private void triggerRepaint(int x, int y, int w, int h)
+	{
+		if (paintLock.isHeldByCurrentThread())
 		{
-			repaintPending = true;
+			synchronized (stateLock)
+			{
+				repaintPending = true;
+			}
 			return;
 		}
-		painting = true;
-		PlatformGraphics graphics;
+
+		synchronized (stateLock)
+		{
+			if (paintLock.isLocked())
+			{
+				repaintPending = true;
+				return;
+			}
+			paintLock.lock();
+		}
+
 		try
 		{
-			graphics = platformImage.getGraphics();
-			graphics.reset();
-			paint(graphics);
-			
-			if(Mobile.getDisplay().getCurrent() == this)
+			int cx = x, cy = y, cw = w, ch = h;
+			boolean processed;
+			do
 			{
-				Mobile.getPlatform().repaint(platformImage, 0, 0, width, height);
-			}
+				synchronized (stateLock)
+				{
+					repaintPending = false;
+				}
+				
+				PlatformGraphics graphics = platformImage.getGraphics();
+				graphics.reset();
+				paint(graphics);
+				
+				if(Mobile.getDisplay().getCurrent() == this)
+				{
+					if (repaintFullPending)
+					{
+						repaintFullPending = false;
+						cx = 0; cy = 0; cw = width; ch = height;
+					}
+					Mobile.getPlatform().repaint(platformImage, cx, cy, cw, ch);
+				}
+				
+				synchronized (stateLock)
+				{
+					processed = repaintPending;
+					if (processed)
+					{
+						repaintFullPending = true;
+					}
+					else
+					{
+						paintLock.unlock();
+					}
+				}
+			} while (processed);
 		}
 		catch (Throwable e)
 		{
@@ -188,41 +242,12 @@ public abstract class Canvas extends Displayable
 		}
 		finally
 		{
-			painting = false;
-			if (repaintPending)
+			synchronized (stateLock)
 			{
-				repaintPending = false;
-				repaint();
-			}
-		}
-	}
-
-	public void repaint(int x, int y, int width, int height)
-	{
-		if (painting)
-		{
-			repaintPending = true;
-			return;
-		}
-		painting = true;
-		try
-		{
-			PlatformGraphics graphics = platformImage.getGraphics();
-			graphics.reset();
-			paint(graphics);
-			
-			if(Mobile.getDisplay().getCurrent() == this)
-			{
-				Mobile.getPlatform().repaint(platformImage, x, y, width, height);
-			}
-		}
-		finally
-		{
-			painting = false;
-			if (repaintPending)
-			{
-				repaintPending = false;
-				repaint(x, y, width, height);
+				if (paintLock.isHeldByCurrentThread())
+				{
+					paintLock.unlock();
+				}
 			}
 		}
 	}
