@@ -78,6 +78,11 @@ public class Anbu {
 
 	private volatile boolean popupShowing = false;
 	private volatile boolean guideShowing = false;
+	private int menuSelectedIndex = 0;
+	private int tempScreenRotation = 0;
+	private float tempSpeedMultiplier = 1.0f;
+	private int tempScaleQuality = 0;
+	private boolean tempShowKey = false;
 	private long hotkeyPressTime = 0;
 	private volatile boolean configuringKeys = false;
 	private volatile boolean configCancelled = false;
@@ -656,6 +661,11 @@ public class Anbu {
 		if (configuringKeys || popupShowing) {
 			return;
 		}
+		tempScreenRotation = screenRotation;
+		tempSpeedMultiplier = speedMultiplier;
+		tempScaleQuality = scaleQuality;
+		tempShowKey = showKey;
+
 		guideShowing = true;
 		System.out.println("guideShowing " + guideShowing);
 		if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
@@ -703,7 +713,7 @@ public class Anbu {
 			g.setColor(new java.awt.Color(255, 215, 0)); // Gold
 			java.awt.Font titleFont = getFont().deriveFont(java.awt.Font.BOLD, (float) (lcdHeight * 0.06));
 			g.setFont(titleFont);
-			String title = "PHÍM TẮT CHỨC NĂNG";
+			String title = "CẤU HÌNH HỆ THỐNG";
 			java.awt.FontMetrics fm = g.getFontMetrics();
 			int titleX = (lcdWidth - fm.stringWidth(title)) / 2;
 			int titleY = padding + (int) (lcdHeight * 0.08);
@@ -713,7 +723,7 @@ public class Anbu {
 			g.setColor(java.awt.Color.LIGHT_GRAY);
 			java.awt.Font subtitleFont = getFont().deriveFont(java.awt.Font.PLAIN, (float) (lcdHeight * 0.035));
 			g.setFont(subtitleFont);
-			String subtitle = "(Giữ nút Hotkey và nhấn)";
+			String subtitle = "Up/Down: Chọn | Left/Right: Thay đổi";
 			fm = g.getFontMetrics();
 			int subX = (lcdWidth - fm.stringWidth(subtitle)) / 2;
 			int subY = titleY + (int) (lcdHeight * 0.055);
@@ -721,44 +731,69 @@ public class Anbu {
 
 			// Instructions / Keys guide
 			g.setColor(java.awt.Color.WHITE);
-			java.awt.Font textFont = getFont().deriveFont(java.awt.Font.PLAIN, (float) (lcdHeight * 0.035));
+			java.awt.Font textFont = getFont().deriveFont(java.awt.Font.PLAIN, (float) (lcdHeight * 0.038));
 			g.setFont(textFont);
 			fm = g.getFontMetrics();
 
 			// Define hotkey items
+			String rotationVal = (tempScreenRotation * 90) + "°";
+			String speedVal = "x" + tempSpeedMultiplier;
+			String qualityVal = tempScaleQuality == 1 ? "Bật" : "Tắt";
+			String showKeyVal = tempShowKey ? "Bật" : "Tắt";
+
 			String[][] items = {
-					{ "Start", "Xoay màn hình (+)" },
-					{ "Select", "Xoay màn hình (-)" },
-					{ "L1", "Giảm tốc độ" },
-					{ "R1", "Tăng tốc độ" },
-					{ "X", "Mượt hình ảnh (On/Off)" },
-					{ "A", "Hiển thị mã phím" },
-					{ "B", "Cấu hình lại phím" }
+					{ "Xoay màn hình", rotationVal },
+					{ "Tốc độ game", speedVal },
+					{ "Mượt hình ảnh", qualityVal },
+					{ "Hiển thị mã phím", showKeyVal },
+					{ "Cấu hình lại phím", "[Nhấn Start]" }
 			};
 
 			int startY = subY + (int) (lcdHeight * 0.05);
 			int rowHeight = (int) (lcdHeight * 0.075);
-			int col1X = padding + (int) (lcdWidth * 0.12);
-			int col2X = padding + (int) (lcdWidth * 0.42);
+			int col1X = padding + (int) (lcdWidth * 0.08);
+			int col2X = padding + (int) (lcdWidth * 0.52);
 
 			for (int i = 0; i < items.length; i++) {
 				int y = startY + i * rowHeight;
 
-				// Draw row background for alternating rows
-				if (i % 2 == 0) {
-					g.setColor(new java.awt.Color(45, 57, 82));
+				// Draw selection background bar for the selected item
+				if (i == menuSelectedIndex) {
+					g.setColor(new java.awt.Color(55, 80, 120));
+					g.fillRoundRect(padding + 5, y, lcdWidth - 2 * padding - 10, rowHeight, 8, 8);
+					g.setColor(new java.awt.Color(0, 220, 255)); // Cyan border for selection
+					g.setStroke(new java.awt.BasicStroke(1));
+					g.drawRoundRect(padding + 5, y, lcdWidth - 2 * padding - 10, rowHeight, 8, 8);
+				} else if (i % 2 == 0) {
+					// Draw row background for alternating rows
+					g.setColor(new java.awt.Color(40, 50, 72));
 					g.fillRect(padding + 5, y, lcdWidth - 2 * padding - 10, rowHeight);
 				}
 
-				// Draw Key in Cyan
-				g.setColor(new java.awt.Color(0, 220, 255)); // Cyan
-				g.setFont(getFont().deriveFont(java.awt.Font.BOLD, (float) (lcdHeight * 0.04)));
+				// Text color: Selected item gets yellow/gold, others white/light gray
+				if (i == menuSelectedIndex) {
+					g.setColor(new java.awt.Color(255, 215, 0)); // Gold
+					g.setFont(getFont().deriveFont(java.awt.Font.BOLD, (float) (lcdHeight * 0.038)));
+				} else {
+					g.setColor(java.awt.Color.WHITE);
+					g.setFont(textFont);
+				}
+
+				// Draw Key name
 				g.drawString(items[i][0], col1X, y + (rowHeight / 2) + (fm.getAscent() / 2) - 2);
 
-				// Draw description in White
-				g.setColor(java.awt.Color.WHITE);
-				g.setFont(textFont);
-				g.drawString(items[i][1], col2X, y + (rowHeight / 2) + (fm.getAscent() / 2) - 2);
+				// Draw Value
+				String valText = items[i][1];
+				if (i == menuSelectedIndex && i < 4) {
+					valText = "< " + valText + " >";
+				}
+
+				if (i == menuSelectedIndex) {
+					g.setColor(new java.awt.Color(0, 220, 255)); // Cyan for selected value
+				} else {
+					g.setColor(java.awt.Color.LIGHT_GRAY);
+				}
+				g.drawString(valText, col2X, y + (rowHeight / 2) + (fm.getAscent() / 2) - 2);
 			}
 
 			// Footer instruction
@@ -766,7 +801,7 @@ public class Anbu {
 			java.awt.Font footerFont = getFont().deriveFont(java.awt.Font.ITALIC, (float) (lcdHeight * 0.035));
 			g.setFont(footerFont);
 			fm = g.getFontMetrics();
-			String footer = "Thả nút Hotkey để quay lại game";
+			String footer = "Start: Xác nhận | Select: Thoát";
 			int footerX = (lcdWidth - fm.stringWidth(footer)) / 2;
 			int footerY = lcdHeight - padding - (int) (lcdHeight * 0.04);
 			g.drawString(footer, footerX, footerY);
@@ -874,6 +909,9 @@ public class Anbu {
 		}
 
 		screenRotation = Integer.parseInt(config.settings.getOrDefault("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
+		speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.0"));
+		org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
+		showKey = Boolean.parseBoolean(config.settings.getOrDefault("showKey", "false"));
 	}
 
 	private class SDL {
@@ -992,7 +1030,7 @@ public class Anbu {
 										hotKeyPress = isPressed;
 										System.out.println("Hotkey: " + hotKeyPress);
 										if (!isPressed) {
-											guideShowing = false;
+											// guideShowing remains true, persistent menu
 										} else {
 											final long pressTime = System.currentTimeMillis();
 											hotkeyPressTime = pressTime;
@@ -1016,7 +1054,7 @@ public class Anbu {
 												new Thread(new Runnable() {
 													public void run() {
 														try {
-															Thread.sleep(500);
+															Thread.sleep(1000);
 															if (hotKeyPress && hotkeyPressTime == pressTime
 																	&& !guideShowing
 																	&& !configuringKeys && !popupShowing) {
@@ -1038,6 +1076,7 @@ public class Anbu {
 										System.exit(0);
 										return;
 									}
+									boolean justPressed = false;
 									if (!isPressed) {
 										// Key released
 										if (code == lastPressedCode) {
@@ -1048,18 +1087,51 @@ public class Anbu {
 										if (code != lastPressedCode) {
 											lastPressedCode = code;
 											System.out.println("Key pressed: " + code);
+											justPressed = true;
 										}
-									}
-
-									if (hotKeyPress && isPressed) {
-										if (guideShowing && isValidHotkey(lastPressedCode)) {
-											guideShowing = false;
-										}
-										executeHotkey(lastPressedCode);
-										return;
 									}
 
 									if (guideShowing) {
+										if (justPressed) {
+											int up = 0x40000052, down = 0x40000051, left = 0x40000050,
+													right = 0x4000004F;
+											
+											int visualUp = up;
+											int visualDown = down;
+											int visualLeft = left;
+											int visualRight = right;
+
+											if (screenRotation == 1) {
+												visualUp = left;
+												visualDown = right;
+												visualLeft = down;
+												visualRight = up;
+											} else if (screenRotation == 2) {
+												visualUp = down;
+												visualDown = up;
+												visualLeft = right;
+												visualRight = left;
+											} else if (screenRotation == 3) {
+												visualUp = right;
+												visualDown = left;
+												visualLeft = up;
+												visualRight = down;
+											}
+
+											if (code == visualUp) {
+												menuSelectedIndex = (menuSelectedIndex - 1 + 5) % 5;
+											} else if (code == visualDown) {
+												menuSelectedIndex = (menuSelectedIndex + 1) % 5;
+											} else if (code == visualLeft) {
+												handleMenuChange(false);
+											} else if (code == visualRight) {
+												handleMenuChange(true);
+											} else if (code == 55) { // Start key
+												handleMenuConfirm();
+											} else if (code == 9) { // Select key
+												guideShowing = false;
+											}
+										}
 										return;
 									}
 									if (configuringKeys) {
@@ -1144,36 +1216,59 @@ public class Anbu {
 	public static Boolean showKey = false;
 	public static int screenRotation = 0;
 
-	private void executeHotkey(int keycode) {
-		System.out.println("Mã phím:" + keycode);
-		if (keycode == 9) {
-			ScreenRotation(true);
-		} else if (keycode == 55) {
-			ScreenRotation(false);
-		} else if (keycode == 100) {
-			speedMultiplier -= 0.5f;
-			if (speedMultiplier < 0.5f) {
-				speedMultiplier = 0.5f;
-			} else {
-				org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
-			}
-			OverlayText.show("Speed: x" + speedMultiplier);
-		} else if (keycode == 117) {
-			speedMultiplier += 0.5f;
-			if (speedMultiplier > 4.0f) {
-				speedMultiplier = 4.0f;
-			} else {
-				org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
-			}
-			OverlayText.show("Speed: x" + speedMultiplier);
-		} else if (keycode == 51) {
-			sdl.setQuality(scaleQuality == 1 ? 0 : 1);
-			OverlayText.show("ScaleQuality: " + scaleQuality);
-		} else if (keycode == 49) {
-			showKey = !showKey;
-			OverlayText.show("showKey: " + showKey);
-			System.out.println("ShowKey: " + showKey);
-		} else if (keycode == 13) {
+	private static final float[] SPEED_STEPS = {
+		0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.2f, 1.5f, 2.0f, 3.0f, 5.0f, 7.0f, 10.0f, 15.0f, 20.0f
+	};
+
+	private void handleMenuChange(boolean right) {
+		switch (menuSelectedIndex) {
+			case 0: // Xoay màn hình
+				if (right) {
+					tempScreenRotation = (tempScreenRotation + 1) % 4;
+				} else {
+					tempScreenRotation = (tempScreenRotation + 3) % 4;
+				}
+				break;
+
+			case 1: // Tốc độ game
+				int index = 9; // Default to x1.0
+				float minDiff = Float.MAX_VALUE;
+				for (int i = 0; i < SPEED_STEPS.length; i++) {
+					float diff = Math.abs(SPEED_STEPS[i] - tempSpeedMultiplier);
+					if (diff < minDiff) {
+						minDiff = diff;
+						index = i;
+					}
+				}
+				if (right) {
+					if (index < SPEED_STEPS.length - 1) {
+						index++;
+					}
+				} else {
+					if (index > 0) {
+						index--;
+					}
+				}
+				tempSpeedMultiplier = SPEED_STEPS[index];
+				break;
+
+			case 2: // Mượt hình ảnh (scaleQuality)
+				tempScaleQuality = tempScaleQuality == 1 ? 0 : 1;
+				break;
+
+			case 3: // Hiển thị mã phím (showKey)
+				tempShowKey = !tempShowKey;
+				break;
+
+			case 4: // Cấu hình lại phím (Key config wizard)
+				// Left/Right does nothing
+				break;
+		}
+	}
+
+	private void handleMenuConfirm() {
+		if (menuSelectedIndex == 4) { // Cấu hình lại phím
+			guideShowing = false;
 			new Thread(new Runnable() {
 				public void run() {
 					configuringKeys = true;
@@ -1187,6 +1282,40 @@ public class Anbu {
 					}
 				}
 			}).start();
+		} else {
+			boolean needsSdlRestart = false;
+
+			if (tempScreenRotation != screenRotation) {
+				screenRotation = tempScreenRotation;
+				config.settings.put("rotation_" + lcdWidth + "x" + lcdHeight, String.valueOf(screenRotation));
+				needsSdlRestart = true;
+			}
+
+			if (tempScaleQuality != scaleQuality) {
+				scaleQuality = tempScaleQuality;
+				config.settings.put("scaleQuality", String.valueOf(scaleQuality));
+				needsSdlRestart = true;
+			}
+
+			if (tempSpeedMultiplier != speedMultiplier) {
+				speedMultiplier = tempSpeedMultiplier;
+				org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
+				config.settings.put("speedMultiplier", String.valueOf(speedMultiplier));
+			}
+
+			if (tempShowKey != showKey) {
+				showKey = tempShowKey;
+				config.settings.put("showKey", String.valueOf(showKey));
+			}
+
+			config.saveConfig();
+
+			if (needsSdlRestart) {
+				sdl.restart();
+				GetConfigKey();
+			}
+
+			guideShowing = false;
 		}
 	}
 
