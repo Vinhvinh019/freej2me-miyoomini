@@ -51,6 +51,8 @@ public class Display
 
 	private SerialCallTimerTask timertask;
 
+	public static volatile Thread eventThread = null;
+
 	public Display()
 	{
 		display = this;
@@ -71,6 +73,7 @@ public class Display
 	{
 		public void run()
 		{
+			Display.eventThread = Thread.currentThread();
 			if(!serialCalls.isEmpty())
 			{
 				try

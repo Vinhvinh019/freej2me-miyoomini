@@ -19,7 +19,6 @@ package javax.microedition.lcdui;
 import org.recompile.mobile.Mobile;
 import org.recompile.mobile.PlatformImage;
 import org.recompile.mobile.PlatformGraphics;
-import java.util.concurrent.locks.ReentrantLock;
 
 public abstract class Canvas extends Displayable {
 	public static final int UP = 1;
@@ -209,10 +208,11 @@ public abstract class Canvas extends Displayable {
 	public void pointerReleased(int x, int y) {
 	}
 
-	private final ReentrantLock paintLock = new ReentrantLock();
+	private Thread paintingThread = null;
 	private final Object stateLock = new Object();
 	private volatile boolean repaintPending = false;
 	private volatile boolean repaintFullPending = false;
+	private volatile boolean recursiveRepaintScheduled = false;
 
 	public void repaint() {
 		repaintFullPending = true;
@@ -223,68 +223,92 @@ public abstract class Canvas extends Displayable {
 		triggerRepaint(x, y, width, height);
 	}
 
-	private void triggerRepaint(int x, int y, int w, int h) {
-		if (paintLock.isHeldByCurrentThread()) {
-			synchronized (stateLock) {
-				repaintPending = true;
-			}
-			return;
-		}
-
+	private void triggerRepaint(final int x, final int y, final int w, final int h) {
 		synchronized (stateLock) {
-			if (paintLock.isLocked()) {
-				repaintPending = true;
+			if (paintingThread == Thread.currentThread()) {
+				if (!recursiveRepaintScheduled) {
+					recursiveRepaintScheduled = true;
+					Display disp = Mobile.getDisplay();
+					if (disp != null) {
+						disp.callSerially(new Runnable() {
+							public void run() {
+								synchronized (stateLock) {
+									recursiveRepaintScheduled = false;
+								}
+								triggerRepaint(x, y, w, h);
+							}
+						});
+					} else {
+						repaintPending = true;
+					}
+				}
 				return;
 			}
-			paintLock.lock();
+
+			if (Thread.currentThread() == Display.eventThread) {
+				if (paintingThread != null) {
+					repaintPending = true;
+					return;
+				}
+				paintingThread = Thread.currentThread();
+			} else {
+				while (paintingThread != null) {
+					try {
+						stateLock.wait();
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+						return;
+					}
+				}
+				paintingThread = Thread.currentThread();
+			}
 		}
 
 		try {
 			int cx = x, cy = y, cw = w, ch = h;
-			boolean processed;
-			do {
-				synchronized (stateLock) {
-					repaintPending = false;
-				}
+			PlatformGraphics graphics = platformImage.getGraphics();
+			graphics.reset();
+			paint(graphics);
 
-				PlatformGraphics graphics = platformImage.getGraphics();
-				graphics.reset();
-				paint(graphics);
-
-				if (Mobile.getDisplay().getCurrent() == this) {
-					if (repaintFullPending) {
-						repaintFullPending = false;
-						cx = 0;
-						cy = 0;
-						cw = width;
-						ch = height;
-					}
-					Mobile.getPlatform().repaint(platformImage, cx, cy, cw, ch);
+			if (Mobile.getDisplay().getCurrent() == this) {
+				if (repaintFullPending) {
+					repaintFullPending = false;
+					cx = 0;
+					cy = 0;
+					cw = width;
+					ch = height;
 				}
-
-				synchronized (stateLock) {
-					processed = repaintPending;
-					if (processed) {
-						repaintFullPending = true;
-					} else {
-						paintLock.unlock();
-					}
-				}
-			} while (processed);
+				Mobile.getPlatform().repaint(platformImage, cx, cy, cw, ch);
+			}
 		} catch (Throwable e) {
 			System.out.print("Canvas repaint(): " + e.getMessage());
 			e.printStackTrace();
 		} finally {
+			boolean shouldRepaint = false;
 			synchronized (stateLock) {
-				if (paintLock.isHeldByCurrentThread()) {
-					paintLock.unlock();
+				paintingThread = null;
+				stateLock.notifyAll();
+				if (repaintPending) {
+					repaintPending = false;
+					shouldRepaint = true;
+				}
+			}
+			if (shouldRepaint) {
+				Display disp = Mobile.getDisplay();
+				if (disp != null) {
+					disp.callSerially(new Runnable() {
+						public void run() {
+							triggerRepaint(x, y, w, h);
+						}
+					});
+				} else {
+					repaint(x, y, w, h);
 				}
 			}
 		}
 	}
 
 	public void serviceRepaints() {
-		Mobile.getPlatform().repaint(platformImage, 0, 0, width, height);
 	}
 
 	public void setFullScreenMode(boolean mode) {
