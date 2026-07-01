@@ -27,6 +27,7 @@ import java.awt.event.KeyEvent;
 
 import javax.microedition.lcdui.Display;
 import javax.microedition.lcdui.Canvas;
+import javax.microedition.lcdui.Displayable;
 import javax.microedition.lcdui.game.GameCanvas;
 import javax.microedition.lcdui.Image;
 import javax.microedition.m3g.Graphics3D;
@@ -117,7 +118,7 @@ public class MobilePlatform {
 		painter = r;
 	}
 
-	public void keyPressed(int keycode) {
+	public void keyPressed(final int keycode) {
 		TextField tf = Mobile.getTextField();
 		if (tf != null) {
 			if (keycode == Mobile.KEY_NUM6 || keycode == Mobile.NOKIA_RIGHT)// 替换a-z字符
@@ -148,22 +149,62 @@ public class MobilePlatform {
 		}
 
 		updateKeyState(keycode, 1);
-		if (!suppressKeyEvents)
-			Mobile.getDisplay().getCurrent().keyPressed(keycode);
+		if (!suppressKeyEvents) {
+			Display disp = Mobile.getDisplay();
+			if (disp != null) {
+				disp.callSerially(new Runnable() {
+					public void run() {
+						Display disp = Mobile.getDisplay();
+						if (disp != null) {
+							Displayable cur = disp.getCurrent();
+							if (cur != null) {
+								cur.keyPressed(keycode);
+							}
+						}
+					}
+				});
+			}
+		}
 	}
 
-	public void keyReleased(int keycode) {
+	public void keyReleased(final int keycode) {
 		updateKeyState(keycode, 0);
-		if (!suppressKeyEvents)
-			Mobile.getDisplay().getCurrent().keyReleased(keycode);
-
+		if (!suppressKeyEvents) {
+			Display disp = Mobile.getDisplay();
+			if (disp != null) {
+				disp.callSerially(new Runnable() {
+					public void run() {
+						Display disp = Mobile.getDisplay();
+						if (disp != null) {
+							Displayable cur = disp.getCurrent();
+							if (cur != null) {
+								cur.keyReleased(keycode);
+							}
+						}
+					}
+				});
+			}
+		}
 	}
 
-	public void keyRepeated(int keycode) {
+	public void keyRepeated(final int keycode) {
 		// updateKeyState(keycode, 1);
-		if (!suppressKeyEvents)
-			Mobile.getDisplay().getCurrent().keyRepeated(keycode);
-
+		if (!suppressKeyEvents) {
+			Display disp = Mobile.getDisplay();
+			if (disp != null) {
+				disp.callSerially(new Runnable() {
+					public void run() {
+						Display disp = Mobile.getDisplay();
+						if (disp != null) {
+							Displayable cur = disp.getCurrent();
+							if (cur != null) {
+								cur.keyRepeated(keycode);
+							}
+						}
+					}
+				});
+			}
+		}
 	}
 
 	public void pointerDragged(int x, int y) {

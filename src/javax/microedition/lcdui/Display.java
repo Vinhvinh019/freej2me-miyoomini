@@ -74,14 +74,25 @@ public class Display
 		public void run()
 		{
 			Display.eventThread = Thread.currentThread();
-			if(!serialCalls.isEmpty())
+			int count = serialCalls.size();
+			for (int i = 0; i < count; i++)
 			{
-				try
+				Runnable r = null;
+				synchronized (serialCalls)
 				{
-					serialCalls.get(0).run();
-					serialCalls.removeElement(0);
+					if (!serialCalls.isEmpty())
+					{
+						r = serialCalls.remove(0);
+					}
 				}
-				catch (Exception e) { }
+				if (r != null)
+				{
+					try
+					{
+						r.run();
+					}
+					catch (Exception e) { }
+				}
 			}
 		}
 	}

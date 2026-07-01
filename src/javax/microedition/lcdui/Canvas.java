@@ -245,23 +245,11 @@ public abstract class Canvas extends Displayable {
 				return;
 			}
 
-			if (Thread.currentThread() == Display.eventThread) {
-				if (paintingThread != null) {
-					repaintPending = true;
-					return;
-				}
-				paintingThread = Thread.currentThread();
-			} else {
-				while (paintingThread != null) {
-					try {
-						stateLock.wait();
-					} catch (InterruptedException e) {
-						Thread.currentThread().interrupt();
-						return;
-					}
-				}
-				paintingThread = Thread.currentThread();
+			if (paintingThread != null) {
+				repaintPending = true;
+				return;
 			}
+			paintingThread = Thread.currentThread();
 		}
 
 		try {

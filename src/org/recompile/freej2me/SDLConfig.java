@@ -105,6 +105,7 @@ public class SDLConfig
 					}
 				}
 			}
+			reader.close();
 			if(!settings.containsKey("width")) { settings.put("width", ""+width); }
 			if(!settings.containsKey("height")) { settings.put("height", ""+height); }
 			if(!settings.containsKey("sound")) { settings.put("sound", "100"); }
@@ -125,25 +126,71 @@ public class SDLConfig
 			System.out.println(e.getMessage());
 		}
 
+		// Read Global Config
+		String globalConfigFile = Mobile.getPlatform().dataPath + "./config/global.conf";
+		try
+		{
+			File gfile = new File(globalConfigFile);
+			if(gfile.exists())
+			{
+				BufferedReader reader = new BufferedReader(new FileReader(gfile));
+				String line;
+				String[] parts;
+				while((line = reader.readLine())!=null)
+				{
+					parts = line.split(":");
+					if(parts.length==2)
+					{
+						parts[0] = parts[0].trim();
+						parts[1] = parts[1].trim();
+						if(parts[0]!="" && parts[1]!="")
+						{
+							settings.put(parts[0], parts[1]);
+						}
+					}
+				}
+				reader.close();
+			}
+		}
+		catch (Exception e)
+		{
+			System.out.println("Problem Reading Global Config: "+globalConfigFile);
+			System.out.println(e.getMessage());
+		}
+
 	}
 
 	public void saveConfig()
 	{
 		try
 		{
-			FileOutputStream fout = new FileOutputStream(file);
+			// Save global settings
+			String globalConfigFile = Mobile.getPlatform().dataPath + "./config/global.conf";
+			FileOutputStream gfout = new FileOutputStream(globalConfigFile);
+			BufferedWriter gwriter = new BufferedWriter(new OutputStreamWriter(gfout));
+			if(settings.containsKey("showFpsPosition"))
+			{
+				gwriter.write("showFpsPosition:" + settings.get("showFpsPosition") + "\n");
+			}
+			gwriter.close();
 
+			// Save game config
+			FileOutputStream fout = new FileOutputStream(file);
 			BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(fout));
 
 			for (String key : settings.keySet())
 			{
+				if (key.equals("showFpsPosition"))
+				{
+					continue;
+				}
 				writer.write(key+":"+settings.get(key)+"\n");
 			}
 			writer.close();
 		}
 		catch (Exception e)
 		{
-			System.out.println("Problem Opening Config "+configFile);
+			System.out.println("Problem Saving Config "+configFile);
 			System.out.println(e.getMessage());
 		}
 	}

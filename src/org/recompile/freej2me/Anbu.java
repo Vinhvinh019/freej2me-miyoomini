@@ -98,6 +98,11 @@ public class Anbu {
 	private final SDLConfig config;
 	private int fps = 16;
 	private int showfps = 0;
+	private int showFpsPosition = 0;
+	private int tempShowFpsPosition = 0;
+	private long lastFpsMeasureTime = 0;
+	private int fpsCount = 0;
+	private int currentFps = 0;
 
 	private static java.awt.Font globalFont = null;
 
@@ -260,7 +265,7 @@ public class Anbu {
 						}
 					}
 					lastFrameSentRealTime = now;
-					long last = fps - System.currentTimeMillis() - pretime;
+					long last = fps - (System.currentTimeMillis() - pretime);
 					if (last > 0) {
 						Thread.sleep(last);
 					}
@@ -290,6 +295,15 @@ public class Anbu {
 					int[] data = new int[lcdWidth * lcdHeight];
 					byte[] frame = new byte[lcdWidth * lcdHeight * 2];
 
+					// Calculate FPS
+					long nowFpsTime = System.currentTimeMillis();
+					fpsCount++;
+					if (nowFpsTime - lastFpsMeasureTime >= 1000) {
+						currentFps = fpsCount;
+						fpsCount = 0;
+						lastFpsMeasureTime = nowFpsTime;
+					}
+
 					// Nếu có overlayText, vẽ lên LCD trước khi lấy RGB
 					try {
 						if (OverlayText.overlayText != null) {
@@ -304,6 +318,32 @@ public class Anbu {
 					}
 
 					Mobile.getPlatform().getLCD().getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
+
+					if (showFpsPosition > 0) {
+						String fpsStr = "FPS:" + currentFps;
+						int actualWidth = fpsStr.length() * 6 - 1;
+						int x = 5;
+						int y = 5;
+						switch (showFpsPosition) {
+							case 1: // Top-Left
+								x = 5;
+								y = 5;
+								break;
+							case 2: // Top-Right
+								x = lcdWidth - actualWidth - 5;
+								y = 5;
+								break;
+							case 3: // Bottom-Left
+								x = 5;
+								y = lcdHeight - 7 - 5;
+								break;
+							case 4: // Bottom-Right
+								x = lcdWidth - actualWidth - 5;
+								y = lcdHeight - 7 - 5;
+								break;
+						}
+						PixelFontRenderer.drawFpsString(data, lcdWidth, lcdHeight, fpsStr, x, y);
+					}
 
 					// gc.drawImage(Mobile.getPlatform().getLCD(), 0, 0, lcdWidth, lcdHeight, null);
 					// int[] data=canvas.getRGB(0, 0, lcdWidth, lcdHeight, null, 0, lcdWidth);
@@ -665,6 +705,7 @@ public class Anbu {
 		tempSpeedMultiplier = speedMultiplier;
 		tempScaleQuality = scaleQuality;
 		tempShowKey = showKey;
+		tempShowFpsPosition = showFpsPosition;
 
 		guideShowing = true;
 		System.out.println("guideShowing " + guideShowing);
@@ -711,7 +752,7 @@ public class Anbu {
 
 			// Title
 			g.setColor(new java.awt.Color(255, 215, 0)); // Gold
-			java.awt.Font titleFont = getFont().deriveFont(java.awt.Font.BOLD, (float) (lcdHeight * 0.06));
+			java.awt.Font titleFont = getFont().deriveFont(java.awt.Font.BOLD, 12);
 			g.setFont(titleFont);
 			String title = "CẤU HÌNH HỆ THỐNG";
 			java.awt.FontMetrics fm = g.getFontMetrics();
@@ -721,7 +762,7 @@ public class Anbu {
 
 			// Subtitle
 			g.setColor(java.awt.Color.LIGHT_GRAY);
-			java.awt.Font subtitleFont = getFont().deriveFont(java.awt.Font.PLAIN, (float) (lcdHeight * 0.035));
+			java.awt.Font subtitleFont = getFont().deriveFont(java.awt.Font.PLAIN, 8);
 			g.setFont(subtitleFont);
 			String subtitle = "Up/Down: Chọn | Left/Right: Thay đổi";
 			fm = g.getFontMetrics();
@@ -731,7 +772,7 @@ public class Anbu {
 
 			// Instructions / Keys guide
 			g.setColor(java.awt.Color.WHITE);
-			java.awt.Font textFont = getFont().deriveFont(java.awt.Font.PLAIN, (float) (lcdHeight * 0.038));
+			java.awt.Font textFont = getFont().deriveFont(java.awt.Font.PLAIN, 10);
 			g.setFont(textFont);
 			fm = g.getFontMetrics();
 
@@ -740,12 +781,16 @@ public class Anbu {
 			String speedVal = "x" + tempSpeedMultiplier;
 			String qualityVal = tempScaleQuality == 1 ? "Bật" : "Tắt";
 			String showKeyVal = tempShowKey ? "Bật" : "Tắt";
+			String showFpsVal = "Tắt";
+			if (tempShowFpsPosition >= 1)
+				showFpsVal = "Vị trí " + String.valueOf(tempShowFpsPosition);
 
 			String[][] items = {
 					{ "Xoay màn hình", rotationVal },
 					{ "Tốc độ game", speedVal },
 					{ "Mượt hình ảnh", qualityVal },
 					{ "Hiển thị mã phím", showKeyVal },
+					{ "Hiển thị FPS", showFpsVal },
 					{ "Cấu hình lại phím", "[Nhấn Start]" }
 			};
 
@@ -773,7 +818,7 @@ public class Anbu {
 				// Text color: Selected item gets yellow/gold, others white/light gray
 				if (i == menuSelectedIndex) {
 					g.setColor(new java.awt.Color(255, 215, 0)); // Gold
-					g.setFont(getFont().deriveFont(java.awt.Font.BOLD, (float) (lcdHeight * 0.038)));
+					g.setFont(getFont().deriveFont(java.awt.Font.BOLD, 10));
 				} else {
 					g.setColor(java.awt.Color.WHITE);
 					g.setFont(textFont);
@@ -784,7 +829,7 @@ public class Anbu {
 
 				// Draw Value
 				String valText = items[i][1];
-				if (i == menuSelectedIndex && i < 4) {
+				if (i == menuSelectedIndex && i < 5) {
 					valText = "< " + valText + " >";
 				}
 
@@ -798,10 +843,10 @@ public class Anbu {
 
 			// Footer instruction
 			g.setColor(java.awt.Color.LIGHT_GRAY);
-			java.awt.Font footerFont = getFont().deriveFont(java.awt.Font.ITALIC, (float) (lcdHeight * 0.035));
+			java.awt.Font footerFont = getFont().deriveFont(java.awt.Font.PLAIN, 8);
 			g.setFont(footerFont);
 			fm = g.getFontMetrics();
-			String footer = "Start: Xác nhận | Select: Thoát";
+			String footer = "Select: Thoát | Start: Xác nhận";
 			int footerX = (lcdWidth - fm.stringWidth(footer)) / 2;
 			int footerY = lcdHeight - padding - (int) (lcdHeight * 0.04);
 			g.drawString(footer, footerX, footerY);
@@ -912,6 +957,11 @@ public class Anbu {
 		speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.0"));
 		org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
 		showKey = Boolean.parseBoolean(config.settings.getOrDefault("showKey", "false"));
+		try {
+			showFpsPosition = Integer.parseInt(config.settings.getOrDefault("showFpsPosition", "0"));
+		} catch (Exception e) {
+			showFpsPosition = 0;
+		}
 	}
 
 	private class SDL {
@@ -1026,7 +1076,7 @@ public class Anbu {
 								case 0: // Chế độ phím
 									code = (din[1] << 24) | (din[2] << 16) | (din[3] << 8) | din[4];
 									boolean isPressed = din[0] % 2 != 0;
-									if (code == 57) {
+									if (code == 9) {
 										hotKeyPress = isPressed;
 										System.out.println("Hotkey: " + hotKeyPress);
 										if (!isPressed) {
@@ -1066,7 +1116,7 @@ public class Anbu {
 												}).start();
 											}
 										}
-										return;
+										// return;
 									}
 
 									if (code == 0x1B || code == -1 || code == 0x4000004a) {
@@ -1095,7 +1145,7 @@ public class Anbu {
 										if (justPressed) {
 											int up = 0x40000052, down = 0x40000051, left = 0x40000050,
 													right = 0x4000004F;
-											
+
 											int visualUp = up;
 											int visualDown = down;
 											int visualLeft = left;
@@ -1119,9 +1169,9 @@ public class Anbu {
 											}
 
 											if (code == visualUp) {
-												menuSelectedIndex = (menuSelectedIndex - 1 + 5) % 5;
+												menuSelectedIndex = (menuSelectedIndex - 1 + 6) % 6;
 											} else if (code == visualDown) {
-												menuSelectedIndex = (menuSelectedIndex + 1) % 5;
+												menuSelectedIndex = (menuSelectedIndex + 1) % 6;
 											} else if (code == visualLeft) {
 												handleMenuChange(false);
 											} else if (code == visualRight) {
@@ -1217,7 +1267,8 @@ public class Anbu {
 	public static int screenRotation = 0;
 
 	private static final float[] SPEED_STEPS = {
-		0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.2f, 1.5f, 2.0f, 3.0f, 5.0f, 7.0f, 10.0f, 15.0f, 20.0f
+			0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.2f, 1.5f, 2.0f, 3.0f, 5.0f, 7.0f, 10.0f,
+			15.0f, 20.0f
 	};
 
 	private void handleMenuChange(boolean right) {
@@ -1260,14 +1311,22 @@ public class Anbu {
 				tempShowKey = !tempShowKey;
 				break;
 
-			case 4: // Cấu hình lại phím (Key config wizard)
+			case 4: // Hiển thị FPS
+				if (right) {
+					tempShowFpsPosition = (tempShowFpsPosition + 1) % 5;
+				} else {
+					tempShowFpsPosition = (tempShowFpsPosition + 4) % 5;
+				}
+				break;
+
+			case 5: // Cấu hình lại phím (Key config wizard)
 				// Left/Right does nothing
 				break;
 		}
 	}
 
 	private void handleMenuConfirm() {
-		if (menuSelectedIndex == 4) { // Cấu hình lại phím
+		if (menuSelectedIndex == 5) { // Cấu hình lại phím
 			guideShowing = false;
 			new Thread(new Runnable() {
 				public void run() {
@@ -1306,6 +1365,11 @@ public class Anbu {
 			if (tempShowKey != showKey) {
 				showKey = tempShowKey;
 				config.settings.put("showKey", String.valueOf(showKey));
+			}
+
+			if (tempShowFpsPosition != showFpsPosition) {
+				showFpsPosition = tempShowFpsPosition;
+				config.settings.put("showFpsPosition", String.valueOf(showFpsPosition));
 			}
 
 			config.saveConfig();
