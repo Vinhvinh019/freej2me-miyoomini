@@ -61,18 +61,24 @@ public class Anbu {
 
 	private int useFlag = 0;
 	private int soundLevel = 100;
+	private static TimerTask timerTask = null;
 
-	private static class OverlayText {
+	public static class OverlayText {
 		public static volatile String overlayText = null;
 		private static final Timer timer = new Timer();
 
 		public static void show(String text) {
 			overlayText = text;
-			timer.schedule(new TimerTask() {
+			if (timerTask != null)
+				timerTask.cancel();
+			timerTask = new TimerTask() {
 				public void run() {
 					overlayText = null;
+					// clear timerTask
+					timerTask = null;
 				}
-			}, 1000);
+			};
+			timer.schedule(timerTask, 1000);
 		}
 	}
 
@@ -309,9 +315,38 @@ public class Anbu {
 						if (OverlayText.overlayText != null) {
 							java.awt.image.BufferedImage img = Mobile.getPlatform().getLCD();
 							java.awt.Graphics2D gg = img.createGraphics();
-							gg.setFont(getFont());
+							gg.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+							
+							java.awt.Font boldFont = getFont().deriveFont(java.awt.Font.BOLD);
+							gg.setFont(boldFont);
+							
+							String text = OverlayText.overlayText;
+							java.awt.FontMetrics fm = gg.getFontMetrics();
+							int textWidth = fm.stringWidth(text);
+							int textHeight = fm.getHeight();
+							int ascent = fm.getAscent();
+							
+							int x = 10;
+							int y = 10;
+							int paddingX = 8;
+							int paddingY = 4;
+							
+							// Draw background box
+							gg.setColor(new java.awt.Color(20, 20, 20, 190));
+							gg.fillRoundRect(x, y, textWidth + paddingX * 2, textHeight + paddingY * 2, 6, 6);
+							
+							// Draw border
+							gg.setColor(new java.awt.Color(200, 200, 200, 200));
+							gg.drawRoundRect(x, y, textWidth + paddingX * 2, textHeight + paddingY * 2, 6, 6);
+							
+							// Draw text shadow
+							gg.setColor(java.awt.Color.BLACK);
+							gg.drawString(text, x + paddingX + 1, y + paddingY + ascent + 1);
+							
+							// Draw white text
 							gg.setColor(java.awt.Color.WHITE);
-							gg.drawString(OverlayText.overlayText, 10, 20);
+							gg.drawString(text, x + paddingX, y + paddingY + ascent);
+							
 							gg.dispose();
 						}
 					} catch (Exception ex) {

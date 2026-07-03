@@ -17,6 +17,13 @@
 package javax.microedition.midlet;
 
 import java.util.HashMap;
+import java.io.File;
+import java.io.InputStream;
+import java.io.FileOutputStream;
+import java.net.URL;
+import java.net.HttpURLConnection;
+import java.net.URLConnection;
+import java.net.URLDecoder;
 
 import javax.microedition.io.*;
 import javax.microedition.lcdui.*;
@@ -26,37 +33,34 @@ import javax.microedition.rms.*;
 
 import org.recompile.mobile.SdlMixerManager;
 
-public abstract class MIDlet
-{
+public abstract class MIDlet {
 
 	public static HashMap<String, String> properties;
+	public static String gameFileDir = ".";
 
 	private Display display = new Display();
 
-	protected MIDlet()
-	{
+	protected MIDlet() {
 		System.out.println("Create MIDlet");
 	}
 
-
-	public final int checkPermission(String permission)
-	{
+	public final int checkPermission(String permission) {
 		// 0 - denied; 1 - allowed; -1 unknown
-		System.out.println("checkPermission: "+permission);
+		System.out.println("checkPermission: " + permission);
 		return -1;
 	}
 
 	protected abstract void destroyApp(boolean unconditional) throws MIDletStateChangeException;
 
-	public String getAppProperty(String key)
-	{ 
+	public String getAppProperty(String key) {
 		if (properties == null) {
 			return null;
 		}
 		String val = properties.get(key);
 		if (val == null && key != null) {
 			String lowerKey = key.toLowerCase();
-			if (lowerKey.contains("certificate") || lowerKey.contains("signature") || lowerKey.contains("rsa") || lowerKey.contains("sha1")) {
+			if (lowerKey.contains("certificate") || lowerKey.contains("signature") || lowerKey.contains("rsa")
+					|| lowerKey.contains("sha1")) {
 				System.out.println("[MIDlet] Auto-spoofing signature/certificate check for key: " + key);
 				return "MIIB0zCCAXAGByqGSM44BAMwggFLAoGBAIIB0zCCAXAGByqGSM44BAM=";
 			}
@@ -64,31 +68,240 @@ public abstract class MIDlet
 		return val;
 	}
 
-	public static void initAppProperties(HashMap<String, String> initProperties)
-	{
+	public static void initAppProperties(HashMap<String, String> initProperties) {
 		properties = initProperties;
 	}
 
-	public final void notifyDestroyed()
-	{ 
+	public final void notifyDestroyed() {
 		SdlMixerManager.shutdown();
 
 		System.out.println("MIDlet sent Destroyed Notification");
 		System.exit(0);
 	}
 
-	public final void notifyPaused() { }
+	public final void notifyPaused() {
+	}
 
 	protected abstract void pauseApp();
 
-	public final boolean platformRequest(String URL) { 
-		return false; 
+	public static String downloadJarIfRedirected(String urlString, String saveDir) {
+		HttpURLConnection conn = null;
+		try {
+			String currentUrl = urlString;
+			int redirectCount = 0;
+			boolean redirected = false;
+
+			while (redirectCount < 10) {
+				URL url = new URL(currentUrl);
+				URLConnection rawConn = url.openConnection();
+				if (!(rawConn instanceof HttpURLConnection)) {
+					break;
+				}
+				conn = (HttpURLConnection) rawConn;
+				conn.setInstanceFollowRedirects(false);
+				conn.setConnectTimeout(10000);
+				conn.setReadTimeout(10000);
+				conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+
+				int status = conn.getResponseCode();
+				if (status == HttpURLConnection.HTTP_MOVED_TEMP
+						|| status == HttpURLConnection.HTTP_MOVED_PERM
+						|| status == 307
+						|| status == 308
+						|| status == 303) {
+
+					String newUrl = conn.getHeaderField("Location");
+					if (newUrl == null) {
+						break;
+					}
+					URL base = new URL(currentUrl);
+					URL next = new URL(base, newUrl);
+					currentUrl = next.toExternalForm();
+					redirectCount++;
+					conn.disconnect();
+					redirected = true;
+				} else {
+					break;
+				}
+			}
+
+			if (redirected) {
+				System.out.println("[platformRequest] Redirected to URL: " + currentUrl);
+			}
+
+			// Open final connection if not already open or disconnected
+			URL finalUrl = new URL(currentUrl);
+			URLConnection rawConn = finalUrl.openConnection();
+			if (rawConn instanceof HttpURLConnection) {
+				conn = (HttpURLConnection) rawConn;
+				conn.setConnectTimeout(10000);
+				conn.setReadTimeout(10000);
+				conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+			}
+
+			// Extract file name
+			String fileName = null;
+			String disposition = conn.getHeaderField("Content-Disposition");
+			if (disposition != null) {
+				int index = disposition.indexOf("filename=");
+				if (index >= 0) {
+					fileName = disposition.substring(index + 9);
+					if (fileName.startsWith("\"")) {
+						int closingQuote = fileName.indexOf("\"", 1);
+						if (closingQuote > 0) {
+							fileName = fileName.substring(1, closingQuote);
+						}
+					}
+					// clean up filename
+					int lastSlash = fileName.lastIndexOf('/');
+					if (lastSlash >= 0) {
+						fileName = fileName.substring(lastSlash + 1);
+					}
+					int lastBackslash = fileName.lastIndexOf('\\');
+					if (lastBackslash >= 0) {
+						fileName = fileName.substring(lastBackslash + 1);
+					}
+				}
+			}
+
+			if (fileName == null || fileName.trim().isEmpty()) {
+				String path = finalUrl.getPath();
+				int lastSlash = path.lastIndexOf('/');
+				if (lastSlash >= 0) {
+					fileName = path.substring(lastSlash + 1);
+				} else {
+					fileName = path;
+				}
+
+				// If filename is generic/empty or doesn't end with .jar, check query parameters
+				if (fileName == null || fileName.trim().isEmpty() || !fileName.toLowerCase().endsWith(".jar")) {
+					String query = finalUrl.getQuery();
+					if (query != null) {
+						String[] params = query.split("&");
+						for (String param : params) {
+							String[] kv = param.split("=");
+							if (kv.length == 2 && kv[1].toLowerCase().endsWith(".jar")) {
+								fileName = kv[1];
+								break;
+							}
+						}
+					}
+				}
+			}
+
+			if (fileName != null) {
+				try {
+					fileName = URLDecoder.decode(fileName, "UTF-8");
+				} catch (Exception e) {
+					// Fallback
+				}
+			}
+
+			// Check if it is a .jar file
+			boolean isJar = false;
+			String urlPath = finalUrl.getPath();
+			if ((urlPath != null && urlPath.toLowerCase().endsWith(".jar"))
+					|| (fileName != null && fileName.toLowerCase().endsWith(".jar"))) {
+				isJar = true;
+			} else {
+				String contentType = conn.getContentType();
+				if (contentType != null) {
+					String ct = contentType.toLowerCase();
+					if (ct.contains("application/java-archive")
+							|| ct.contains("application/x-java-archive")
+							|| ct.contains("application/x-jar")) {
+						isJar = true;
+						if (fileName == null || !fileName.toLowerCase().endsWith(".jar")) {
+							fileName = "downloaded_game.jar";
+						}
+					}
+				}
+			}
+
+			if (isJar) {
+				File saveFolder = new File(saveDir);
+				if (!saveFolder.exists()) {
+					saveFolder.mkdirs();
+				}
+				File outputFile = new File(saveFolder, fileName);
+				System.out.println("[platformRequest] Downloading JAR to: " + outputFile.getAbsolutePath());
+
+				org.recompile.freej2me.Anbu.OverlayText.show("Downloading: " + fileName);
+
+				int contentLength = conn.getContentLength();
+				int downloadedBytes = 0;
+				int lastPercent = -1;
+				long lastUpdate = 0;
+
+				try (InputStream in = conn.getInputStream();
+						FileOutputStream out = new FileOutputStream(outputFile)) {
+					byte[] buffer = new byte[4096];
+					int bytesRead;
+					while ((bytesRead = in.read(buffer)) != -1) {
+						out.write(buffer, 0, bytesRead);
+						downloadedBytes += bytesRead;
+
+						long now = System.currentTimeMillis();
+						if (now - lastUpdate >= 100) {
+							lastUpdate = now;
+							if (contentLength > 0) {
+								int percent = (int) ((downloadedBytes * 100L) / contentLength);
+								if (percent != lastPercent) {
+									lastPercent = percent;
+									org.recompile.freej2me.Anbu.OverlayText.show("Downloading: " + percent + "%");
+								}
+							} else {
+								org.recompile.freej2me.Anbu.OverlayText
+										.show("Downloading: " + (downloadedBytes / 1024) + " KB");
+							}
+						}
+					}
+					out.flush();
+				}
+				org.recompile.freej2me.Anbu.OverlayText.show("Download completed!");
+				return outputFile.getName();
+			}
+
+		} catch (Exception e) {
+			System.out.println("[platformRequest] Error: " + e.getMessage());
+			e.printStackTrace();
+			org.recompile.freej2me.Anbu.OverlayText.show("Download Failed!");
+		} finally {
+			if (conn != null) {
+				try {
+					conn.disconnect();
+				} catch (Exception e) {
+				}
+			}
+		}
+		return null;
 	}
 
-	public final void resumeRequest() { }
+	public final boolean platformRequest(String URL) {
+		final String finalSaveDir = gameFileDir;
+		final String finalURL = URL;
+		new Thread(new Runnable() {
+			public void run() {
+				System.out.println("[platformRequest] Initiating request check for: " + finalURL);
+				String savedFile = downloadJarIfRedirected(finalURL, finalSaveDir);
+				if (savedFile != null) {
+					System.out.println("[platformRequest] Saved jar file: " + savedFile);
+				} else {
+					System.out.println("[platformRequest] Request did not result in a jar download.");
+				}
+			}
+		}).start();
+
+		return false;
+	}
+
+	public final void resumeRequest() {
+	}
 
 	protected abstract void startApp() throws MIDletStateChangeException;
 
-	public Display getDisplay() { return display; }
+	public Display getDisplay() {
+		return display;
+	}
 
 }

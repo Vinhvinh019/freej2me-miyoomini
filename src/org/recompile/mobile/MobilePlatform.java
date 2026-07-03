@@ -345,7 +345,6 @@ public class MobilePlatform {
 
 	public boolean loadJar(String jarurl) {
 		try {
-			System.out.println("Loading Jar url: " + jarurl);
 			URL jar;
 			if (jarurl.startsWith("/")) {
 				URI fileUri = Paths.get(jarurl).toUri();
@@ -364,9 +363,15 @@ public class MobilePlatform {
 				if (js[js.length - 1].endsWith(".jar")) {
 					appname = js[js.length - 1].substring(0, js[js.length - 1].length() - 4);
 					System.out.println("jar file name:" + appname);
+					// remove first and last js
+					String path = "/";
+					for (int i = 1; i < js.length - 1; i++) {
+						path += js[i] + "/";
+					}
+					javax.microedition.midlet.MIDlet.gameFileDir = path;
+					System.err.println("set gameFileDir: " + path);
 				}
 			}
-
 			// loader = new MIDletLoader(new URL[]{jar},path+"_"+lcdWidth+lcdHeight);
 			loader = new MIDletLoader(new URL[] { jar }, jarurl, appname + lcdWidth + lcdHeight);
 			return true;
