@@ -43,7 +43,7 @@ public class Display
 
 	private Displayable current;
 
-	private static Display display;
+	public static Display display;
 
 	public Vector<Runnable> serialCalls;
 
@@ -58,6 +58,7 @@ public class Display
 		display = this;
 
 		Mobile.setDisplay(this);
+		Mobile.saveCurrentSession(Mobile.getPlatform().originalJarUrl);
 
 		serialCalls = new Vector<Runnable>(16);
 		timer = new Timer();

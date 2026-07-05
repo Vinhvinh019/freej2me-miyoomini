@@ -234,4 +234,137 @@ public class Mobile {
 		long scaledNanos = (long) (totalNanos / timeState.speedMultiplier);
 		obj.wait(scaledNanos / 1000000L, (int) (scaledNanos % 1000000L));
 	}
+
+	public static class GameSession {
+		public final String jarPath;
+		public final String appName;
+		public final MobilePlatform platform;
+		public final javax.microedition.lcdui.Display display;
+		public final MIDletLoader loader;
+		public final java.util.HashMap<String, String> properties;
+
+		public GameSession(String jarPath, String appName, MobilePlatform platform, javax.microedition.lcdui.Display display, MIDletLoader loader, java.util.HashMap<String, String> properties) {
+			this.jarPath = jarPath;
+			this.appName = appName;
+			this.platform = platform;
+			this.display = display;
+			this.loader = loader;
+			this.properties = properties;
+		}
+	}
+
+	public static java.util.List<GameSession> sessions = new java.util.ArrayList<>();
+	public static int activeSessionIndex = -1;
+
+	public static void saveCurrentSession(String jarPath) {
+		if (platform == null) return;
+		if (jarPath == null) jarPath = "";
+
+		// Extract appName
+		String appName = "";
+		String[] parts = jarPath.split("/");
+		if (parts.length > 0) {
+			String last = parts[parts.length - 1];
+			if (last.endsWith(".jar")) {
+				appName = last.substring(0, last.length() - 4);
+			} else {
+				appName = last;
+			}
+		}
+
+		// Check if jarPath is already registered
+		for (int i = 0; i < sessions.size(); i++) {
+			if (sessions.get(i).jarPath.equals(jarPath)) {
+				sessions.set(i, new GameSession(jarPath, appName, platform, display, platform.loader, javax.microedition.midlet.MIDlet.properties));
+				activeSessionIndex = i;
+				System.out.println("[SessionManager] Updated session at index " + i + " for JAR: " + appName);
+				return;
+			}
+		}
+
+		// Create a new session
+		GameSession newSession = new GameSession(jarPath, appName, platform, display, platform.loader, javax.microedition.midlet.MIDlet.properties);
+		sessions.add(newSession);
+		activeSessionIndex = sessions.size() - 1;
+		System.out.println("[SessionManager] Registered new session at index " + activeSessionIndex + " for JAR: " + appName);
+	}
+
+	public static void switchToSession(int targetIndex) {
+		if (targetIndex < 0 || targetIndex >= sessions.size() || targetIndex == activeSessionIndex) {
+			return;
+		}
+
+		// 1. Save current active session
+		if (activeSessionIndex >= 0 && activeSessionIndex < sessions.size()) {
+			GameSession current = sessions.get(activeSessionIndex);
+			sessions.set(activeSessionIndex, new GameSession(
+				current.jarPath, current.appName, platform, display, platform.loader, javax.microedition.midlet.MIDlet.properties
+			));
+			if (platform != null && platform.loader != null && platform.loader.mainInst != null) {
+				platform.loader.mainInst._invokePauseApp();
+			}
+		}
+
+		// 2. Load target session
+		GameSession target = sessions.get(targetIndex);
+		activeSessionIndex = targetIndex;
+
+		// 3. Swap the active references
+		platform = target.platform;
+		display = target.display;
+		javax.microedition.lcdui.Display.display = target.display;
+		javax.microedition.midlet.MIDlet.properties = target.properties;
+		javax.microedition.midlet.MIDlet.gameFileDir = target.platform.gameFileDir;
+
+		// 4. Resume the new active game
+		if (platform != null && platform.loader != null && platform.loader.mainInst != null) {
+			platform.loader.mainInst._invokeStartApp();
+			
+			// Refresh screen drawing
+			if (display != null && display.getCurrent() != null) {
+				display.setCurrent(display.getCurrent());
+			}
+		}
+
+		System.out.println("[SessionManager] Switched to session: " + target.appName);
+	}
+
+	public static void loadAndSwitchToJar(final String jarPath) {
+		try {
+			// Save current active session first
+			if (activeSessionIndex >= 0 && activeSessionIndex < sessions.size()) {
+				GameSession current = sessions.get(activeSessionIndex);
+				sessions.set(activeSessionIndex, new GameSession(
+					current.jarPath, current.appName, platform, display, platform.loader, javax.microedition.midlet.MIDlet.properties
+				));
+				if (platform != null && platform.loader != null && platform.loader.mainInst != null) {
+					platform.loader.mainInst._invokePauseApp();
+				}
+			}
+
+			// Create a new platform for the new game
+			int width = platform != null ? platform.lcdWidth : 240;
+			int height = platform != null ? platform.lcdHeight : 320;
+			
+			MobilePlatform newPlatform = new MobilePlatform(width, height);
+			newPlatform.setPainter(platform.painter);
+			
+			// Set the platform as active so the new JAR can load and set its Display
+			Mobile.setPlatform(newPlatform);
+			
+			// Load the JAR
+			if (newPlatform.loadJar(jarPath)) {
+				// Run the JAR
+				newPlatform.runJar();
+			} else {
+				System.out.println("[SessionManager] Failed to load JAR: " + jarPath);
+				// Revert to old active session
+				if (activeSessionIndex >= 0) {
+					switchToSession(activeSessionIndex);
+				}
+			}
+		} catch (Exception e) {
+			e.printStackTrace();
+		}
+	}
 }

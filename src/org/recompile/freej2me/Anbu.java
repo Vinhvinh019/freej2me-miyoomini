@@ -89,6 +89,7 @@ public class Anbu {
 	private float tempSpeedMultiplier = 1.0f;
 	private int tempScaleQuality = 0;
 	private boolean tempShowKey = false;
+	private int tempSessionIndex = 0;
 	private long hotkeyPressTime = 0;
 	private volatile boolean configuringKeys = false;
 	private volatile boolean configCancelled = false;
@@ -315,38 +316,39 @@ public class Anbu {
 						if (OverlayText.overlayText != null) {
 							java.awt.image.BufferedImage img = Mobile.getPlatform().getLCD();
 							java.awt.Graphics2D gg = img.createGraphics();
-							gg.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-							
+							gg.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+									java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
 							java.awt.Font boldFont = getFont().deriveFont(java.awt.Font.BOLD);
 							gg.setFont(boldFont);
-							
+
 							String text = OverlayText.overlayText;
 							java.awt.FontMetrics fm = gg.getFontMetrics();
 							int textWidth = fm.stringWidth(text);
 							int textHeight = fm.getHeight();
 							int ascent = fm.getAscent();
-							
+
 							int x = 10;
 							int y = 10;
 							int paddingX = 8;
 							int paddingY = 4;
-							
+
 							// Draw background box
 							gg.setColor(new java.awt.Color(20, 20, 20, 190));
 							gg.fillRoundRect(x, y, textWidth + paddingX * 2, textHeight + paddingY * 2, 6, 6);
-							
+
 							// Draw border
 							gg.setColor(new java.awt.Color(200, 200, 200, 200));
 							gg.drawRoundRect(x, y, textWidth + paddingX * 2, textHeight + paddingY * 2, 6, 6);
-							
+
 							// Draw text shadow
 							gg.setColor(java.awt.Color.BLACK);
 							gg.drawString(text, x + paddingX + 1, y + paddingY + ascent + 1);
-							
+
 							// Draw white text
 							gg.setColor(java.awt.Color.WHITE);
 							gg.drawString(text, x + paddingX, y + paddingY + ascent);
-							
+
 							gg.dispose();
 						}
 					} catch (Exception ex) {
@@ -741,6 +743,7 @@ public class Anbu {
 		tempScaleQuality = scaleQuality;
 		tempShowKey = showKey;
 		tempShowFpsPosition = showFpsPosition;
+		tempSessionIndex = org.recompile.mobile.Mobile.activeSessionIndex;
 
 		guideShowing = true;
 		System.out.println("guideShowing " + guideShowing);
@@ -820,17 +823,25 @@ public class Anbu {
 			if (tempShowFpsPosition >= 1)
 				showFpsVal = "Vị trí " + String.valueOf(tempShowFpsPosition);
 
+			String activeGameVal = "Không có game khác";
+			if (org.recompile.mobile.Mobile.sessions.size() > 1) {
+				if (tempSessionIndex >= 0 && tempSessionIndex < org.recompile.mobile.Mobile.sessions.size()) {
+					activeGameVal = org.recompile.mobile.Mobile.sessions.get(tempSessionIndex).appName;
+				}
+			}
+
 			String[][] items = {
 					{ "Xoay màn hình", rotationVal },
 					{ "Tốc độ game", speedVal },
 					{ "Mượt hình ảnh", qualityVal },
 					{ "Hiển thị mã phím", showKeyVal },
 					{ "Hiển thị FPS", showFpsVal },
+					{ "Chuyển game", activeGameVal },
 					{ "Cấu hình lại phím", "[Nhấn Start]" }
 			};
 
-			int startY = subY + (int) (lcdHeight * 0.05);
-			int rowHeight = (int) (lcdHeight * 0.075);
+			int startY = subY + (int) (lcdHeight * 0.04);
+			int rowHeight = (int) (lcdHeight * 0.068);
 			int col1X = padding + (int) (lcdWidth * 0.08);
 			int col2X = padding + (int) (lcdWidth * 0.52);
 
@@ -864,7 +875,7 @@ public class Anbu {
 
 				// Draw Value
 				String valText = items[i][1];
-				if (i == menuSelectedIndex && i < 5) {
+				if (i == menuSelectedIndex && i < 6) {
 					valText = "< " + valText + " >";
 				}
 
@@ -1171,7 +1182,6 @@ public class Anbu {
 										// Key pressed or repeated
 										if (code != lastPressedCode) {
 											lastPressedCode = code;
-											System.out.println("Key pressed: " + code);
 											justPressed = true;
 										}
 									}
@@ -1204,9 +1214,9 @@ public class Anbu {
 											}
 
 											if (code == visualUp) {
-												menuSelectedIndex = (menuSelectedIndex - 1 + 6) % 6;
+												menuSelectedIndex = (menuSelectedIndex - 1 + 7) % 7;
 											} else if (code == visualDown) {
-												menuSelectedIndex = (menuSelectedIndex + 1) % 6;
+												menuSelectedIndex = (menuSelectedIndex + 1) % 7;
 											} else if (code == visualLeft) {
 												handleMenuChange(false);
 											} else if (code == visualRight) {
@@ -1354,14 +1364,25 @@ public class Anbu {
 				}
 				break;
 
-			case 5: // Cấu hình lại phím (Key config wizard)
+			case 5: // Chuyển game
+				int sessionCount = org.recompile.mobile.Mobile.sessions.size();
+				if (sessionCount > 1) {
+					if (right) {
+						tempSessionIndex = (tempSessionIndex + 1) % sessionCount;
+					} else {
+						tempSessionIndex = (tempSessionIndex - 1 + sessionCount) % sessionCount;
+					}
+				}
+				break;
+
+			case 6: // Cấu hình lại phím (Key config wizard)
 				// Left/Right does nothing
 				break;
 		}
 	}
 
 	private void handleMenuConfirm() {
-		if (menuSelectedIndex == 5) { // Cấu hình lại phím
+		if (menuSelectedIndex == 6) { // Cấu hình lại phím
 			guideShowing = false;
 			new Thread(new Runnable() {
 				public void run() {
@@ -1376,6 +1397,12 @@ public class Anbu {
 					}
 				}
 			}).start();
+		} else if (menuSelectedIndex == 5) { // Chuyển game
+			if (org.recompile.mobile.Mobile.sessions.size() > 1
+					&& tempSessionIndex != org.recompile.mobile.Mobile.activeSessionIndex) {
+				guideShowing = false;
+				org.recompile.mobile.Mobile.switchToSession(tempSessionIndex);
+			}
 		} else {
 			boolean needsSdlRestart = false;
 

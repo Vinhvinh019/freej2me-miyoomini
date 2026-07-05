@@ -62,7 +62,7 @@ public class MIDletLoader extends URLClassLoader {
 	public String suitename;
 
 	private Class<?> mainClass;
-	private MIDlet mainInst;
+	public MIDlet mainInst;
 	private Method destroy;
 
 	private HashMap<String, String> properties = new HashMap<String, String>(32);

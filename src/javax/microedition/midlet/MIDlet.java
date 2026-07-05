@@ -73,10 +73,61 @@ public abstract class MIDlet {
 	}
 
 	public final void notifyDestroyed() {
-		SdlMixerManager.shutdown();
+		// Find which session this MIDlet belongs to
+		int currentIdx = -1;
+		for (int i = 0; i < org.recompile.mobile.Mobile.sessions.size(); i++) {
+			org.recompile.mobile.Mobile.GameSession s = org.recompile.mobile.Mobile.sessions.get(i);
+			if (s.loader != null && s.loader.mainInst == this) {
+				currentIdx = i;
+				break;
+			}
+		}
 
-		System.out.println("MIDlet sent Destroyed Notification");
-		System.exit(0);
+		System.out.println("[notifyDestroyed] Game requested destroy. Caller index: " + currentIdx
+				+ ", Active index: " + org.recompile.mobile.Mobile.activeSessionIndex
+				+ ", Sessions count: " + org.recompile.mobile.Mobile.sessions.size());
+
+		// If this MIDlet is not the active session (i.e., it is in the background),
+		// we ignore the destroy request to keep it alive in the session history so the
+		// user can return to it.
+		if (currentIdx != org.recompile.mobile.Mobile.activeSessionIndex && currentIdx != -1) {
+			System.out.println("[notifyDestroyed] Ignored destroy request from background session: " + currentIdx);
+			return;
+		}
+
+		try {
+			destroyApp(true);
+		} catch (Exception e) {
+			System.out.println("[notifyDestroyed] Exception during destroyApp: " + e.getMessage());
+			e.printStackTrace();
+		}
+
+		int idxToRemove = (currentIdx != -1) ? currentIdx : org.recompile.mobile.Mobile.activeSessionIndex;
+		if (idxToRemove >= 0 && idxToRemove < org.recompile.mobile.Mobile.sessions.size()) {
+			System.out.println("[notifyDestroyed] Removing session at index: " + idxToRemove);
+			org.recompile.mobile.Mobile.sessions.remove(idxToRemove);
+		}
+
+		System.out.println(
+				"[notifyDestroyed] Sessions count after removal: " + org.recompile.mobile.Mobile.sessions.size());
+
+		if (!org.recompile.mobile.Mobile.sessions.isEmpty()) {
+			int targetIdx = idxToRemove - 1;
+			if (targetIdx < 0) {
+				targetIdx = 0;
+			}
+			if (targetIdx >= org.recompile.mobile.Mobile.sessions.size()) {
+				targetIdx = org.recompile.mobile.Mobile.sessions.size() - 1;
+			}
+
+			System.out.println("[notifyDestroyed] Switching to remaining session index: " + targetIdx);
+			org.recompile.mobile.Mobile.activeSessionIndex = -1;
+			org.recompile.mobile.Mobile.switchToSession(targetIdx);
+		} else {
+			System.out.println("[notifyDestroyed] No remaining sessions. Shutting down JVM.");
+			SdlMixerManager.shutdown();
+			System.exit(0);
+		}
 	}
 
 	public final void notifyPaused() {
@@ -282,17 +333,37 @@ public abstract class MIDlet {
 		final String finalURL = URL;
 		new Thread(new Runnable() {
 			public void run() {
+				org.recompile.freej2me.Anbu.OverlayText.show("Downloading...");
 				System.out.println("[platformRequest] Initiating request check for: " + finalURL);
 				String savedFile = downloadJarIfRedirected(finalURL, finalSaveDir);
 				if (savedFile != null) {
 					System.out.println("[platformRequest] Saved jar file: " + savedFile);
+					String fullPath = new java.io.File(finalSaveDir, savedFile).getAbsolutePath();
+					org.recompile.mobile.Mobile.loadAndSwitchToJar(fullPath);
 				} else {
+					org.recompile.freej2me.Anbu.OverlayText.show("Download failed! Wrong URL?");
 					System.out.println("[platformRequest] Request did not result in a jar download.");
 				}
 			}
 		}).start();
 
 		return false;
+	}
+
+	public final void _invokePauseApp() {
+		try {
+			pauseApp();
+		} catch (Exception e) {
+			e.printStackTrace();
+		}
+	}
+
+	public final void _invokeStartApp() {
+		try {
+			startApp();
+		} catch (Exception e) {
+			e.printStackTrace();
+		}
 	}
 
 	public final void resumeRequest() {

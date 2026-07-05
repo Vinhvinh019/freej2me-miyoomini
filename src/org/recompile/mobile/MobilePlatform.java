@@ -54,6 +54,8 @@ public class MobilePlatform {
 
 	public String dataPath = "";
 	public String rootPath = "";
+	public String originalJarUrl = "";
+	public String gameFileDir = ".";
 
 	private int keyState = 0;
 
@@ -345,6 +347,8 @@ public class MobilePlatform {
 
 	public boolean loadJar(String jarurl) {
 		try {
+			this.originalJarUrl = jarurl;
+			System.out.println("Loading Jar url: " + jarurl);
 			URL jar;
 			if (jarurl.startsWith("/")) {
 				URI fileUri = Paths.get(jarurl).toUri();
@@ -369,6 +373,7 @@ public class MobilePlatform {
 						path += js[i] + "/";
 					}
 					javax.microedition.midlet.MIDlet.gameFileDir = path;
+					this.gameFileDir = path;
 					System.err.println("set gameFileDir: " + path);
 				}
 			}
