@@ -152,7 +152,11 @@ public class MIDletLoader extends URLClassLoader {
 			// locate file system by using the syntax
 			// defined in java.net.JarURLConnection
 			URI uri = URI.create("jar:" + urls[0].toURI().toString());
-			zipfs = FileSystems.newFileSystem(uri, env);
+			try {
+				zipfs = FileSystems.newFileSystem(uri, env);
+			} catch (java.nio.file.FileSystemAlreadyExistsException e) {
+				zipfs = FileSystems.getFileSystem(uri);
+			}
 
 			/*
 			 * Path pathInZipfile = zipfs.getPath("/");
@@ -302,6 +306,7 @@ public class MIDletLoader extends URLClassLoader {
 	 */
 
 	public void start() throws MIDletStateChangeException {
+		org.recompile.mobile.Mobile.threadPlatform.set(org.recompile.mobile.Mobile.getPlatform());
 		Method start;
 
 		if (className == null) {
@@ -715,6 +720,23 @@ public class MIDletLoader extends URLClassLoader {
 		} catch (Exception e) {
 			return super.getResourceAsStream(resource);
 		}
+	}
+
+	public void closeFileSystem() {
+		try {
+			if (zipfs != null) {
+				zipfs.close();
+				zipfs = null;
+			}
+		} catch (Exception e) {
+			System.out.println("Error closing zip file system: " + e.getMessage());
+		}
+	}
+
+	@Override
+	public void close() throws IOException {
+		closeFileSystem();
+		super.close();
 	}
 
 	private class SiemensInputStream extends InputStream {

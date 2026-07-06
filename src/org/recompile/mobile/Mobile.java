@@ -52,6 +52,9 @@ public class Mobile {
 	 */
 
 	public static boolean sound = true;
+	public static boolean runInBackground = false;
+	public static boolean systemMenuOpen = false;
+	public static final InheritableThreadLocal<MobilePlatform> threadPlatform = new InheritableThreadLocal<>();
 
 	// Standard keycodes
 	public static final int KEY_NUM0 = Canvas.KEY_NUM0; // 48
@@ -300,8 +303,15 @@ public class Mobile {
 			sessions.set(activeSessionIndex, new GameSession(
 				current.jarPath, current.appName, platform, display, platform.loader, javax.microedition.midlet.MIDlet.properties
 			));
-			if (platform != null && platform.loader != null && platform.loader.mainInst != null) {
-				platform.loader.mainInst._invokePauseApp();
+			if (platform != null) {
+				platform.clearKeyStates();
+				if (runInBackground) {
+					platform.pauseAudio();
+				} else {
+					if (platform.loader != null && platform.loader.mainInst != null) {
+						platform.loader.mainInst._invokePauseApp();
+					}
+				}
 			}
 		}
 
@@ -317,8 +327,14 @@ public class Mobile {
 		javax.microedition.midlet.MIDlet.gameFileDir = target.platform.gameFileDir;
 
 		// 4. Resume the new active game
-		if (platform != null && platform.loader != null && platform.loader.mainInst != null) {
-			platform.loader.mainInst._invokeStartApp();
+		if (platform != null) {
+			if (runInBackground) {
+				platform.resumeAudio();
+			} else {
+				if (platform.loader != null && platform.loader.mainInst != null) {
+					platform.loader.mainInst._invokeStartApp();
+				}
+			}
 			
 			// Refresh screen drawing
 			if (display != null && display.getCurrent() != null) {
@@ -337,8 +353,15 @@ public class Mobile {
 				sessions.set(activeSessionIndex, new GameSession(
 					current.jarPath, current.appName, platform, display, platform.loader, javax.microedition.midlet.MIDlet.properties
 				));
-				if (platform != null && platform.loader != null && platform.loader.mainInst != null) {
-					platform.loader.mainInst._invokePauseApp();
+				if (platform != null) {
+					platform.clearKeyStates();
+					if (runInBackground) {
+						platform.pauseAudio();
+					} else {
+						if (platform.loader != null && platform.loader.mainInst != null) {
+							platform.loader.mainInst._invokePauseApp();
+						}
+					}
 				}
 			}
 

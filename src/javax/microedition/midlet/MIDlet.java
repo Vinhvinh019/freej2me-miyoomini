@@ -105,6 +105,10 @@ public abstract class MIDlet {
 		int idxToRemove = (currentIdx != -1) ? currentIdx : org.recompile.mobile.Mobile.activeSessionIndex;
 		if (idxToRemove >= 0 && idxToRemove < org.recompile.mobile.Mobile.sessions.size()) {
 			System.out.println("[notifyDestroyed] Removing session at index: " + idxToRemove);
+			org.recompile.mobile.Mobile.GameSession session = org.recompile.mobile.Mobile.sessions.get(idxToRemove);
+			if (session.loader != null) {
+				session.loader.closeFileSystem();
+			}
 			org.recompile.mobile.Mobile.sessions.remove(idxToRemove);
 		}
 

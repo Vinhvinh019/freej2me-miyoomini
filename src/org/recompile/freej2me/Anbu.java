@@ -89,6 +89,7 @@ public class Anbu {
 	private float tempSpeedMultiplier = 1.0f;
 	private int tempScaleQuality = 0;
 	private boolean tempShowKey = false;
+	private boolean tempRunInBackground = false;
 	private int tempSessionIndex = 0;
 	private long hotkeyPressTime = 0;
 	private volatile boolean configuringKeys = false;
@@ -566,6 +567,8 @@ public class Anbu {
 	private void runKeyConfigWizard() {
 		System.out.println("Starting key configuration wizard...");
 		popupShowing = true;
+		menuWasShown = true;
+		org.recompile.mobile.Mobile.systemMenuOpen = true;
 		System.out.println("popupShowing " + popupShowing);
 		configCancelled = false;
 		while (configuringKeys && currentKeyIndex < keyNames.length) {
@@ -582,6 +585,7 @@ public class Anbu {
 			System.out.println("Key configuration cancelled, not saving.");
 		}
 		popupShowing = false;
+		org.recompile.mobile.Mobile.systemMenuOpen = false;
 		System.out.println("popupShowing " + popupShowing);
 		configuringKeys = false;
 	}
@@ -743,12 +747,20 @@ public class Anbu {
 		tempScaleQuality = scaleQuality;
 		tempShowKey = showKey;
 		tempShowFpsPosition = showFpsPosition;
+		tempRunInBackground = org.recompile.mobile.Mobile.runInBackground;
 		tempSessionIndex = org.recompile.mobile.Mobile.activeSessionIndex;
 
 		guideShowing = true;
+		menuWasShown = true;
+		org.recompile.mobile.Mobile.systemMenuOpen = true;
 		System.out.println("guideShowing " + guideShowing);
 		if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-			Mobile.getPlatform().loader.pause();
+			if (!org.recompile.mobile.Mobile.runInBackground) {
+				Mobile.getPlatform().loader.pause();
+			} else {
+				Mobile.getPlatform().pauseAudio();
+				Mobile.getPlatform().clearKeyStates();
+			}
 		}
 		try {
 			while (guideShowing) {
@@ -764,9 +776,14 @@ public class Anbu {
 			}
 		} finally {
 			guideShowing = false;
+			org.recompile.mobile.Mobile.systemMenuOpen = false;
 			System.out.println("guideShowing " + guideShowing);
 			if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-				Mobile.getPlatform().loader.resume();
+				if (!org.recompile.mobile.Mobile.runInBackground) {
+					Mobile.getPlatform().loader.resume();
+				} else {
+					Mobile.getPlatform().resumeAudio();
+				}
 			}
 		}
 	}
@@ -822,6 +839,7 @@ public class Anbu {
 			String showFpsVal = "Tắt";
 			if (tempShowFpsPosition >= 1)
 				showFpsVal = "Vị trí " + String.valueOf(tempShowFpsPosition);
+			String runInBgVal = tempRunInBackground ? "Bật" : "Tắt";
 
 			String activeGameVal = "Không có game khác";
 			if (org.recompile.mobile.Mobile.sessions.size() > 1) {
@@ -836,6 +854,7 @@ public class Anbu {
 					{ "Mượt hình ảnh", qualityVal },
 					{ "Hiển thị mã phím", showKeyVal },
 					{ "Hiển thị FPS", showFpsVal },
+					{ "Chạy dưới nền", runInBgVal },
 					{ "Chuyển game", activeGameVal },
 					{ "Cấu hình lại phím", "[Nhấn Start]" }
 			};
@@ -875,7 +894,7 @@ public class Anbu {
 
 				// Draw Value
 				String valText = items[i][1];
-				if (i == menuSelectedIndex && i < 6) {
+				if (i == menuSelectedIndex && i < 7) {
 					valText = "< " + valText + " >";
 				}
 
@@ -1008,6 +1027,7 @@ public class Anbu {
 		} catch (Exception e) {
 			showFpsPosition = 0;
 		}
+		org.recompile.mobile.Mobile.runInBackground = Boolean.parseBoolean(config.settings.getOrDefault("runInBackground", "false"));
 	}
 
 	private class SDL {
@@ -1106,7 +1126,7 @@ public class Anbu {
 			public void run() {
 				try // to read keys
 				{
-					while (true) {
+					keyReadLoop: while (true) {
 						bin = keys.read();
 						if (bin == -1) {
 							return;
@@ -1126,8 +1146,15 @@ public class Anbu {
 										hotKeyPress = isPressed;
 										System.out.println("Hotkey: " + hotKeyPress);
 										if (!isPressed) {
-											// guideShowing remains true, persistent menu
+											if (!menuWasShown) {
+												int mobikey = getMobileKey(code, true);
+												if (mobikey != 0) {
+													Mobile.getPlatform().keyPressed(mobikey);
+													Mobile.getPlatform().keyReleased(mobikey);
+												}
+											}
 										} else {
+											menuWasShown = false;
 											final long pressTime = System.currentTimeMillis();
 											hotkeyPressTime = pressTime;
 											if (configuringKeys) {
@@ -1141,6 +1168,7 @@ public class Anbu {
 																		"Hotkey held for 2 seconds during configuration. Cancelling...");
 																configCancelled = true;
 																configuringKeys = false;
+																menuWasShown = true;
 															}
 														} catch (Exception e) {
 														}
@@ -1162,7 +1190,7 @@ public class Anbu {
 												}).start();
 											}
 										}
-										// return;
+										continue keyReadLoop;
 									}
 
 									if (code == 0x1B || code == -1 || code == 0x4000004a) {
@@ -1214,9 +1242,9 @@ public class Anbu {
 											}
 
 											if (code == visualUp) {
-												menuSelectedIndex = (menuSelectedIndex - 1 + 7) % 7;
+												menuSelectedIndex = (menuSelectedIndex - 1 + 8) % 8;
 											} else if (code == visualDown) {
-												menuSelectedIndex = (menuSelectedIndex + 1) % 7;
+												menuSelectedIndex = (menuSelectedIndex + 1) % 8;
 											} else if (code == visualLeft) {
 												handleMenuChange(false);
 											} else if (code == visualRight) {
@@ -1307,6 +1335,7 @@ public class Anbu {
 	} // sdl
 
 	public static Boolean hotKeyPress = false;
+	public static volatile boolean menuWasShown = false;
 	public static float speedMultiplier = 1.0f;
 	public static Boolean showKey = false;
 	public static int screenRotation = 0;
@@ -1364,7 +1393,11 @@ public class Anbu {
 				}
 				break;
 
-			case 5: // Chuyển game
+			case 5: // Chạy dưới nền
+				tempRunInBackground = !tempRunInBackground;
+				break;
+
+			case 6: // Chuyển game
 				int sessionCount = org.recompile.mobile.Mobile.sessions.size();
 				if (sessionCount > 1) {
 					if (right) {
@@ -1375,29 +1408,38 @@ public class Anbu {
 				}
 				break;
 
-			case 6: // Cấu hình lại phím (Key config wizard)
+			case 7: // Cấu hình lại phím (Key config wizard)
 				// Left/Right does nothing
 				break;
 		}
 	}
 
 	private void handleMenuConfirm() {
-		if (menuSelectedIndex == 6) { // Cấu hình lại phím
+		if (menuSelectedIndex == 7) { // Cấu hình lại phím
 			guideShowing = false;
 			new Thread(new Runnable() {
 				public void run() {
 					configuringKeys = true;
 					currentKeyIndex = 0;
 					if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-						Mobile.getPlatform().loader.pause();
+						if (!org.recompile.mobile.Mobile.runInBackground) {
+							Mobile.getPlatform().loader.pause();
+						} else {
+							Mobile.getPlatform().pauseAudio();
+							Mobile.getPlatform().clearKeyStates();
+						}
 					}
 					runKeyConfigWizard();
 					if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-						Mobile.getPlatform().loader.resume();
+						if (!org.recompile.mobile.Mobile.runInBackground) {
+							Mobile.getPlatform().loader.resume();
+						} else {
+							Mobile.getPlatform().resumeAudio();
+						}
 					}
 				}
 			}).start();
-		} else if (menuSelectedIndex == 5) { // Chuyển game
+		} else if (menuSelectedIndex == 6) { // Chuyển game
 			if (org.recompile.mobile.Mobile.sessions.size() > 1
 					&& tempSessionIndex != org.recompile.mobile.Mobile.activeSessionIndex) {
 				guideShowing = false;
@@ -1432,6 +1474,11 @@ public class Anbu {
 			if (tempShowFpsPosition != showFpsPosition) {
 				showFpsPosition = tempShowFpsPosition;
 				config.settings.put("showFpsPosition", String.valueOf(showFpsPosition));
+			}
+
+			if (tempRunInBackground != org.recompile.mobile.Mobile.runInBackground) {
+				org.recompile.mobile.Mobile.runInBackground = tempRunInBackground;
+				config.settings.put("runInBackground", String.valueOf(org.recompile.mobile.Mobile.runInBackground));
 			}
 
 			config.saveConfig();
@@ -1728,43 +1775,44 @@ public class Anbu {
 		}
 		return 0;
 	}
-
-	private void ScreenRotation(boolean next) {
-		if (next) {
-			screenRotation++;
-		} else {
-			screenRotation--;
-		}
-		if (screenRotation < 0)
-			screenRotation = 3;
-		else if (screenRotation > 3)
-			screenRotation = 0;
-		if (configuringKeys) {
-			configCancelled = true;
-			configuringKeys = false;
-			try {
-				Thread.sleep(100);
-			} catch (Exception e) {
-			}
-		}
-
-		config.settings.put("rotation_" + lcdWidth + "x" + lcdHeight, String.valueOf(screenRotation));
-		config.saveConfig();
-
-		sdl.restart();
-		GetConfigKey();
-		if (configuringKeys) {
-			new Thread(new Runnable() {
-				public void run() {
-					if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-						Mobile.getPlatform().loader.pause();
-					}
-					runKeyConfigWizard();
-					if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-						Mobile.getPlatform().loader.resume();
-					}
-				}
-			}).start();
-		}
-	}
-}
+	/*
+	 * private void ScreenRotation(boolean next) {
+	 * if (next) {
+	 * screenRotation++;
+	 * } else {
+	 * screenRotation--;
+	 * }
+	 * if (screenRotation < 0)
+	 * screenRotation = 3;
+	 * else if (screenRotation > 3)
+	 * screenRotation = 0;
+	 * if (configuringKeys) {
+	 * configCancelled = true;
+	 * configuringKeys = false;
+	 * try {
+	 * Thread.sleep(100);
+	 * } catch (Exception e) {
+	 * }
+	 * }
+	 * 
+	 * config.settings.put("rotation_" + lcdWidth + "x" + lcdHeight,
+	 * String.valueOf(screenRotation));
+	 * config.saveConfig();
+	 * 
+	 * sdl.restart();
+	 * GetConfigKey();
+	 * if (configuringKeys) {
+	 * new Thread(new Runnable() {
+	 * public void run() {
+	 * if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+	 * Mobile.getPlatform().loader.pause();
+	 * }
+	 * runKeyConfigWizard();
+	 * if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+	 * Mobile.getPlatform().loader.resume();
+	 * }
+	 * }
+	 * }).start();
+	 * }
+	 * }
+	 */}

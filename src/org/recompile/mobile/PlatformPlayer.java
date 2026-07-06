@@ -68,6 +68,7 @@ public class PlatformPlayer implements Player
 {
 
 	private String contentType = "";
+	private MobilePlatform ownerPlatform;
 
 	private audioplayer player;
 
@@ -109,6 +110,14 @@ public class PlatformPlayer implements Player
 		controls[1] = new tempoControl();
 		controls[2] = new midiControl(player);
 
+		this.ownerPlatform = Mobile.threadPlatform.get();
+		if (this.ownerPlatform == null) {
+			this.ownerPlatform = Mobile.getPlatform();
+		}
+		if (this.ownerPlatform != null) {
+			this.ownerPlatform.players.add(this);
+		}
+
 		System.out.println("media type: "+type);
 	}
 
@@ -117,6 +126,13 @@ public class PlatformPlayer implements Player
 		player = new audioplayer();
 		listeners = new Vector<PlayerListener>();
 		controls = new Control[3];
+		this.ownerPlatform = Mobile.threadPlatform.get();
+		if (this.ownerPlatform == null) {
+			this.ownerPlatform = Mobile.getPlatform();
+		}
+		if (this.ownerPlatform != null) {
+			this.ownerPlatform.players.add(this);
+		}
 		System.out.println("Player locator: "+locator);
 	}
 	
@@ -148,6 +164,9 @@ public class PlatformPlayer implements Player
 
 	public void close()
 	{
+		if (ownerPlatform != null) {
+			ownerPlatform.players.remove(this);
+		}
 		try
 		{
 			player.stop();
@@ -165,6 +184,24 @@ public class PlatformPlayer implements Player
 
 	public void start()
 	{
+		if (state == Player.CLOSED)
+		{
+			return;
+		}
+
+		if(state == Player.STARTED)
+		{
+			return;
+		}
+
+		if (org.recompile.mobile.Mobile.runInBackground) {
+			if (ownerPlatform != org.recompile.mobile.Mobile.getPlatform() || org.recompile.mobile.Mobile.systemMenuOpen) {
+				state = Player.STARTED;
+				notifyListeners(PlayerListener.STARTED, 0);
+				return;
+			}
+		}
+
 		try
 		{
 			player.start();
@@ -180,6 +217,18 @@ public class PlatformPlayer implements Player
 			
 		}
 		catch (Exception e) { }
+	}
+
+	public void pauseUnderlyingPlayer() {
+		try {
+			player.stop();
+		} catch (Exception e) {}
+	}
+
+	public void resumeUnderlyingPlayer() {
+		try {
+			player.start();
+		} catch (Exception e) {}
 	}
 
 	public void addPlayerListener(PlayerListener playerListener)

@@ -51,6 +51,7 @@ public class MobilePlatform {
 	public MIDletLoader loader;
 
 	public Runnable painter;
+	public final java.util.List<PlatformPlayer> players = new java.util.ArrayList<>();
 
 	public String dataPath = "";
 	public String rootPath = "";
@@ -397,6 +398,39 @@ public class MobilePlatform {
 		}
 	}
 
+	public void pauseAudio() {
+		for (PlatformPlayer p : players) {
+			if (p.getState() == javax.microedition.media.Player.STARTED) {
+				try {
+					p.pauseUnderlyingPlayer();
+				} catch (Exception e) {
+					// ignore
+				}
+			}
+		}
+	}
+
+	public void resumeAudio() {
+		for (PlatformPlayer p : players) {
+			if (p.getState() == javax.microedition.media.Player.STARTED) {
+				try {
+					p.resumeUnderlyingPlayer();
+				} catch (Exception e) {
+					// ignore
+				}
+			}
+		}
+	}
+
+	public void clearKeyStates() {
+		synchronized (this) {
+			keyState = 0;
+			java.util.Arrays.fill(keyStateArr, 0);
+			s = 0;
+			e = 0;
+		}
+	}
+
 	/*
 	 ********* Graphics ********
 	 */
@@ -404,7 +438,9 @@ public class MobilePlatform {
 	public void flushGraphics(Image img, int x, int y, int width, int height) {
 		gc.flushGraphics(img, x, y, width, height);
 
-		painter.run();
+		if (this == Mobile.getPlatform()) {
+			painter.run();
+		}
 
 		// System.gc();
 	}
@@ -412,7 +448,9 @@ public class MobilePlatform {
 	public void repaint(Image img, int x, int y, int width, int height) {
 		gc.flushGraphics(img, x, y, width, height);
 
-		painter.run();
+		if (this == Mobile.getPlatform()) {
+			painter.run();
+		}
 
 		// System.gc();
 	}
