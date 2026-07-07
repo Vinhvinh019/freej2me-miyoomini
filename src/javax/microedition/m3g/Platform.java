@@ -36,7 +36,7 @@ class Platform {
 	 * eSWT display for ui thread access
 	 */
 	private static boolean libraryLoaded = false;
-	
+
 	static void executeInUIThread(M3gRunnable obj) {
 		if (!uiThreadAvailable()) {
 			throw new Error("Ui thread not available");
@@ -52,20 +52,49 @@ class Platform {
 	}
 
 	/**
-	 * Check the UI thread / toolkit init status and store display if it is available
+	 * Check the UI thread / toolkit init status and store display if it is
+	 * available
 	 *
-	 * @return true if either lcdui or eswt toolkit is initialized and ui thread is accessible
-	 * otherwise false
+	 * @return true if either lcdui or eswt toolkit is initialized and ui thread is
+	 *         accessible
+	 *         otherwise false
 	 */
 	static boolean uiThreadAvailable() {
 		{
-			//-Djava.library.path=
+			// -Djava.library.path=
 			// UI thread is available, so load native library if not already loaded
 			if (!libraryLoaded) {
-				System.loadLibrary("m3g");
-				
+				try {
+					String libName = System.mapLibraryName("m3g");
+					java.io.File localLib = new java.io.File(libName);
+					if (localLib.exists()) {
+						System.out.println("Local lib m3g exists: " + localLib.getAbsolutePath());
+						System.load(localLib.getAbsolutePath());
+					} else {
+						System.out.println("Local lib m3g not exists");
+						System.loadLibrary("m3g");
+					}
+				} catch (UnsatisfiedLinkError e) {
+
+					System.err.println("Error loading m3g library: " + e.getMessage());
+					// Log error to libm3g.log
+					try {
+						java.io.File logFile = new java.io.File("libm3g.log");
+						java.io.FileWriter fw = new java.io.FileWriter(logFile, true);
+						java.io.PrintWriter pw = new java.io.PrintWriter(fw);
+						pw.println("--- UnsatisfiedLinkError loading libm3g.so ---");
+						pw.println(new java.util.Date().toString());
+						e.printStackTrace(pw);
+						pw.println();
+						pw.close();
+					} catch (Exception ex) {
+						ex.printStackTrace();
+					}
+
+				}
+
 				libraryLoaded = true;
-				
+
 			}
 			return true;
 		}
@@ -76,7 +105,7 @@ class Platform {
 	 * handle of the object must already be set at this point!
 	 */
 	static final void registerFinalizer(Object3D obj) {
-		//heuristicGC();
+		// heuristicGC();
 	}
 
 	/**
@@ -84,7 +113,7 @@ class Platform {
 	 * finalization.
 	 */
 	static final void registerFinalizer(Graphics3D g3d) {
-		//heuristicGC();
+		// heuristicGC();
 	}
 
 	/**
@@ -104,16 +133,16 @@ class Platform {
 	 * until finished
 	 */
 	static final void sync(Graphics g) {
-		//ToolkitInvoker invoker = ToolkitInvoker.getToolkitInvoker();
-		//invoker.toolkitSync(invoker.getToolkit());
+		// ToolkitInvoker invoker = ToolkitInvoker.getToolkitInvoker();
+		// invoker.toolkitSync(invoker.getToolkit());
 	}
 
 	/**
 	 * Flushes all pending rendering to an Image object
 	 */
 	static final void sync(Image img) {
-		//ToolkitInvoker invoker = ToolkitInvoker.getToolkitInvoker();
-		//invoker.toolkitSync(invoker.getToolkit());
+		// ToolkitInvoker invoker = ToolkitInvoker.getToolkitInvoker();
+		// invoker.toolkitSync(invoker.getToolkit());
 	}
 
 	/**
@@ -123,7 +152,8 @@ class Platform {
 
 	/**
 	 * Finalizes the native peer of an object
-	 * JCF: added this wrapper method so we could pass the toolkit handle to the native method.
+	 * JCF: added this wrapper method so we could pass the toolkit handle to the
+	 * native method.
 	 */
 	static final void finalizeObject(long handle) {
 		try {
@@ -161,10 +191,9 @@ class Platform {
 		}
 	}
 
-
-	//------------------------------------------------------------------
+	// ------------------------------------------------------------------
 	// Private methods
-	//------------------------------------------------------------------
+	// ------------------------------------------------------------------
 
 	/**
 	 * Trigger GC if minimum free memory limit has been exceeded in the native side
@@ -174,4 +203,3 @@ class Platform {
 
 	private static final native void _finalizeObject(long handle);
 }
-

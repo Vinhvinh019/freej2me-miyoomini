@@ -17,12 +17,29 @@ sudo apt upgrade -y
 ```bash
 sudo apt install -y openjdk-17-jdk ant git build-essential pkg-config
 sudo dpkg --add-architecture arm64
-sudo apt update
-sudo apt install -y g++-aarch64-linux-gnu gcc-aarch64-linux-gnu \
-  libsdl2-dev:arm64 libfreeimage-dev:arm64
 ```
-Ghi chú: nếu `libsdl2-dev:arm64` báo lỗi 404, xem phần "Sửa APT sources" bên dưới.
-
+- Tải file SDK 64-bit
+```bash
+wget https://github.com/knulli-cfw/toolchains/releases/download/rg35xx-plush-sdk-20240421/aarch64-buildroot-linux-gnu_sdk-buildroot.tar.gz
+```
+- Tạo thư mục đích và giải nén
+```bash
+mkdir -p ~/x-tools/
+tar -zxvf aarch64-buildroot-linux-gnu_sdk-buildroot.tar.gz -C ~/x-tools/
+```
+- Di chuyển vào thư mục SDK vừa giải nén
+```bash
+cd ~/x-tools/aarch64-buildroot-linux-gnu_sdk-buildroot
+```
+- Chạy script định vị lại đường dẫn thư viện
+```bash
+./relocate-sdk.sh
+```
+- Lưu lệnh vào file ~/.bashrc để tiện sử dụng
+```bash
+echo 'export PATH=~/x-tools/aarch64-buildroot-linux-gnu_sdk-buildroot/bin:$PATH' >> ~/.bashrc
+source ~/.bashrc
+```
 ## 3) Lấy mã nguồn
 ```bash
 git clone https://github.com/aweigit/freej2me-miyoomini.git
@@ -38,21 +55,16 @@ ls -l build/freej2me-sdl.jar
 Nếu thiếu thư viện khi `javac` chạy, kiểm tra thư mục `lib/` và `jlib/` trong repo; thêm các JAR cần thiết vào `lib/` rồi chạy lại `ant`.
 
 ## 5) Build `sdl_interface`
-- B. Cross‑compile cho RG35XX‑H (ARM64) — dùng file target `rg35xxH.cpp`:
-```bash
-cd freej2me-miyoomini/cpp/sdl2/
-export CC=aarch64-linux-gnu-gcc
-export CXX=aarch64-linux-gnu-g++
-export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
-
-$CXX -std=c++11 -O3 -fPIC -fno-strict-aliasing -march=armv8-a -mtune=cortex-a53 \
-  rg35xxH.cpp cJSON.c -o sdl_interface $(pkg-config --cflags --libs sdl2) -lpthread
+cd /mnt/d/testproject/freej2me-miyoomini/cpp/sdl2
+aarch64-buildroot-linux-gnu-g++ -O3 rg35xxH.cpp cJSON.c -o sdl_interface -lSDL2 -lSDL2_mixer -lEGL -lGLESv1_CM -lGLESv2 -lpthread
+  # các thư viên khác
+  cd /mnt/d/testproject/freej2me-miyoomini/cpp/native
+  make -f Makefile.sdlmixer.arm64
+  make -f Makefile.m3g.arm64
+  make -f Makefile.micro3d.arm64
 
 ## 6) Build libaudio.so
-sudo apt update
-sudo apt install -y g++-aarch64-linux-gnu gcc-aarch64-linux-gnu pkg-config \
-  libsdl2-dev:arm64 libsdl2-mixer-dev:arm64
-
+export PATH=~/x-tools/aarch64-buildroot-linux-gnu_sdk-buildroot/bin:$PATH
 cd /mnt/d/GitHub/freej2me-miyoomini/cpp/native
 
 export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
@@ -65,7 +77,8 @@ aarch64-linux-gnu-g++ -std=c++11 -O3 -fPIC -fno-strict-aliasing \
 
 aarch64-linux-gnu-g++ -shared -o libaudio.so sdlmixer/sdl_mixer_jni.o \
   $(pkg-config --libs sdl2 SDL2_mixer)
-
+  # các thư viện khác
+  cd /mnt/d/GitHub/freej2me-miyoomini/cpp/n
 ## 6) Sửa APT sources nếu gặp lỗi 404 khi cài `:arm64`
 - Sao lưu file nguồn hiện tại:
 ```bash

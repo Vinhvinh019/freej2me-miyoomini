@@ -98,7 +98,20 @@ public class Utils {
 	static public native long getDisplay();
 
 	static {
-		
-		System.loadLibrary("micro3d");
+		try {
+			String libName = System.mapLibraryName("micro3d");
+			java.io.File localLib = new java.io.File(libName);
+			if (localLib.exists()) {
+				System.load(localLib.getAbsolutePath());
+			} else {
+				System.loadLibrary("micro3d");
+			}
+		} catch (UnsatisfiedLinkError e) {
+			try {
+				System.loadLibrary("micro3d");
+			} catch (UnsatisfiedLinkError e2) {
+				System.err.println("Error loading micro3d library: " + e2.getMessage());
+			}
+		}
 	}
 }

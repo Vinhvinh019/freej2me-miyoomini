@@ -1,6 +1,6 @@
 # 定义编译器和编译选项  
-C_COMPILER = aarch64-none-linux-gnu-gcc
-CPP_COMPILER = aarch64-none-linux-gnu-g++
+C_COMPILER =aarch64-buildroot-linux-gnu-gcc
+CPP_COMPILER =aarch64-buildroot-linux-gnu-g++
 CFLAGS =  -fPIC -O3 -fno-strict-aliasing -march=armv8-a+crc -mtune=cortex-a53 -I./sdlmixer -I./include -I./include/linux
   
 # 定义源文件和目标文件  

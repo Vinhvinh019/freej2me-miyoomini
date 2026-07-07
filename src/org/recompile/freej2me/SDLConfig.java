@@ -172,6 +172,14 @@ public class SDLConfig
 			{
 				gwriter.write("showFpsPosition:" + settings.get("showFpsPosition") + "\n");
 			}
+			if(settings.containsKey("scaleQuality"))
+			{
+				gwriter.write("scaleQuality:" + settings.get("scaleQuality") + "\n");
+			}
+			if(settings.containsKey("runInBackground"))
+			{
+				gwriter.write("runInBackground:" + settings.get("runInBackground") + "\n");
+			}
 			gwriter.close();
 
 			// Save game config
@@ -180,7 +188,7 @@ public class SDLConfig
 
 			for (String key : settings.keySet())
 			{
-				if (key.equals("showFpsPosition"))
+				if (key.equals("showFpsPosition") || key.equals("scaleQuality") || key.equals("runInBackground"))
 				{
 					continue;
 				}

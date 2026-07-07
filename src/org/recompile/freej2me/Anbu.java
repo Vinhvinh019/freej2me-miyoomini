@@ -41,7 +41,21 @@ import java.io.FileReader;
 public class Anbu {
 	public static void main(String[] args) {
 
-		System.loadLibrary("audio");
+		try {
+			String libName = System.mapLibraryName("audio");
+			java.io.File localLib = new java.io.File(libName);
+			if (localLib.exists()) {
+				System.load(localLib.getAbsolutePath());
+			} else {
+				System.loadLibrary("audio");
+			}
+		} catch (UnsatisfiedLinkError e) {
+			try {
+				System.loadLibrary("audio");
+			} catch (UnsatisfiedLinkError e2) {
+				System.err.println("Error loading audio library: " + e2.getMessage());
+			}
+		}
 
 		Anbu app = new Anbu(args);
 
@@ -62,6 +76,14 @@ public class Anbu {
 	private int useFlag = 0;
 	private int soundLevel = 100;
 	private static TimerTask timerTask = null;
+	private static final java.util.concurrent.ScheduledExecutorService scheduler = java.util.concurrent.Executors
+			.newSingleThreadScheduledExecutor(new java.util.concurrent.ThreadFactory() {
+				public Thread newThread(Runnable r) {
+					Thread t = new Thread(r, "Anbu-Scheduler");
+					t.setDaemon(true);
+					return t;
+				}
+			});
 
 	public static class OverlayText {
 		public static volatile String overlayText = null;
@@ -1019,7 +1041,7 @@ public class Anbu {
 		}
 
 		screenRotation = Integer.parseInt(config.settings.getOrDefault("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
-		speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.0"));
+		speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.2"));
 		org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
 		showKey = Boolean.parseBoolean(config.settings.getOrDefault("showKey", "false"));
 		try {
@@ -1027,7 +1049,8 @@ public class Anbu {
 		} catch (Exception e) {
 			showFpsPosition = 0;
 		}
-		org.recompile.mobile.Mobile.runInBackground = Boolean.parseBoolean(config.settings.getOrDefault("runInBackground", "false"));
+		org.recompile.mobile.Mobile.runInBackground = Boolean
+				.parseBoolean(config.settings.getOrDefault("runInBackground", "false"));
 	}
 
 	private class SDL {
@@ -1147,10 +1170,14 @@ public class Anbu {
 										System.out.println("Hotkey: " + hotKeyPress);
 										if (!isPressed) {
 											if (!menuWasShown) {
-												int mobikey = getMobileKey(code, true);
+												final int mobikey = getMobileKey(code, true);
 												if (mobikey != 0) {
 													Mobile.getPlatform().keyPressed(mobikey);
-													Mobile.getPlatform().keyReleased(mobikey);
+													scheduler.schedule(new Runnable() {
+														public void run() {
+															Mobile.getPlatform().keyReleased(mobikey);
+														}
+													}, 80, java.util.concurrent.TimeUnit.MILLISECONDS);
 												}
 											}
 										} else {
@@ -1158,36 +1185,28 @@ public class Anbu {
 											final long pressTime = System.currentTimeMillis();
 											hotkeyPressTime = pressTime;
 											if (configuringKeys) {
-												new Thread(new Runnable() {
+												scheduler.schedule(new Runnable() {
 													public void run() {
-														try {
-															Thread.sleep(2000);
-															if (hotKeyPress && hotkeyPressTime == pressTime
-																	&& configuringKeys) {
-																System.out.println(
-																		"Hotkey held for 2 seconds during configuration. Cancelling...");
-																configCancelled = true;
-																configuringKeys = false;
-																menuWasShown = true;
-															}
-														} catch (Exception e) {
+														if (hotKeyPress && hotkeyPressTime == pressTime
+																&& configuringKeys) {
+															System.out.println(
+																	"Hotkey held for 2 seconds during configuration. Cancelling...");
+															configCancelled = true;
+															configuringKeys = false;
+															menuWasShown = true;
 														}
 													}
-												}).start();
+												}, 2000, java.util.concurrent.TimeUnit.MILLISECONDS);
 											} else {
-												new Thread(new Runnable() {
+												scheduler.schedule(new Runnable() {
 													public void run() {
-														try {
-															Thread.sleep(1000);
-															if (hotKeyPress && hotkeyPressTime == pressTime
-																	&& !guideShowing
-																	&& !configuringKeys && !popupShowing) {
-																showHotkeyGuide();
-															}
-														} catch (Exception e) {
+														if (hotKeyPress && hotkeyPressTime == pressTime
+																&& !guideShowing
+																&& !configuringKeys && !popupShowing) {
+															showHotkeyGuide();
 														}
 													}
-												}).start();
+												}, 1000, java.util.concurrent.TimeUnit.MILLISECONDS);
 											}
 										}
 										continue keyReadLoop;
@@ -1225,20 +1244,21 @@ public class Anbu {
 											int visualRight = right;
 
 											if (screenRotation == 1) {
-												visualUp = left;
-												visualDown = right;
-												visualLeft = down;
-												visualRight = up;
+												visualUp = right;
+												visualDown = left;
+												visualLeft = up;
+												visualRight = down;
 											} else if (screenRotation == 2) {
 												visualUp = down;
 												visualDown = up;
 												visualLeft = right;
 												visualRight = left;
 											} else if (screenRotation == 3) {
-												visualUp = right;
-												visualDown = left;
-												visualLeft = up;
-												visualRight = down;
+												visualUp = left;
+												visualDown = right;
+												visualLeft = down;
+												visualRight = up;
+
 											}
 
 											if (code == visualUp) {

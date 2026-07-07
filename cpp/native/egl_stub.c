@@ -1,0 +1,1 @@
+void eglGetDisplay() {} void eglInitialize() {} void eglCreateWindowSurface() {} void eglCreateContext() {} void eglMakeCurrent() {} void eglSwapBuffers() {} void eglDestroyContext() {} void eglDestroySurface() {} void eglTerminate() {} void eglChooseConfig() {} void eglGetConfigs() {} void eglQueryString() {} void eglGetError() {}
