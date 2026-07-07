@@ -24,6 +24,8 @@ along with FreeJ2ME.  If not, see http://www.gnu.org/licenses/
 */
 
 #include <iostream>
+#include <vector>
+#include <sstream>
 #include <pthread.h>
 #include <SDL2/SDL.h>
 #include <sys/select.h>
@@ -32,23 +34,23 @@ along with FreeJ2ME.  If not, see http://www.gnu.org/licenses/
 
 #define BYTES 2
 
-#define M_A 0
-#define M_B 1
-#define M_X 3
-#define M_Y 2
-#define M_start 55
+#define M_A 3
+#define M_B 4
+#define M_Y 5
+#define M_X 6
 #define M_select 9
-#define M_L 4
-#define M_L2 0xa
-#define M_R 5
-#define M_R2 0xb
+#define M_start 10
+#define M_L 7
+#define M_L2 13
+#define M_R 8
+#define M_R2 14
 #define M_UP 0x11
 #define M_DOWN 0x12
 #define M_LEFT 0x13
 #define M_RIGHT 0x14
 #define M_QUIT2 0x10
-#define M_VolP 0xe
-#define M_VolS 0xd
+#define M_VolP 2
+#define M_VolS 1
 
 
 int KEY_LEFT=M_Y;
@@ -337,47 +339,165 @@ bool c_showKey = false;
 int c_showFpsPosition = 0;
 bool c_runInBackground = false;
 int c_sessionIndex = 0;
+int c_sessionCount = 1;
+std::vector<std::string> c_sessionNames;
 
 // Hotkey holding variables
 bool hotkey_pressed = false;
 Uint32 hotkey_press_time = 0;
 bool hotkey_triggered_menu = false;
 
+// --- Original settings storage ---
+int orig_rotation = 0;
+float orig_speedMultiplier = 1.0f;
+int orig_scaleQuality = 0;
+bool orig_showKey = false;
+int orig_showFpsPosition = 0;
+bool orig_runInBackground = false;
+int orig_sessionIndex = 0;
+
+void open_menu() {
+    FILE* fp = fopen("freej2me_state.txt", "r");
+    if (fp) {
+        char line1[32];
+        char line2[32];
+        char line3[1024];
+        if (fgets(line1, sizeof(line1), fp)) {
+            c_sessionIndex = atoi(line1);
+            if (c_sessionIndex < 0) c_sessionIndex = 0;
+        }
+        if (fgets(line2, sizeof(line2), fp)) {
+            c_sessionCount = atoi(line2);
+            if (c_sessionCount < 1) c_sessionCount = 1;
+        }
+        if (fgets(line3, sizeof(line3), fp)) {
+            size_t len = strlen(line3);
+            while (len > 0 && (line3[len-1] == '\n' || line3[len-1] == '\r')) {
+                line3[len-1] = '\0';
+                len--;
+            }
+            c_sessionNames.clear();
+            std::string names_str = line3;
+            std::stringstream ss(names_str);
+            std::string name;
+            while (std::getline(ss, name, '|')) {
+                c_sessionNames.push_back(name);
+            }
+        }
+        fclose(fp);
+    }
+
+    orig_rotation = c_rotation;
+    orig_speedMultiplier = c_speedMultiplier;
+    orig_scaleQuality = c_scaleQuality;
+    orig_showKey = c_showKey;
+    orig_showFpsPosition = c_showFpsPosition;
+    orig_runInBackground = c_runInBackground;
+    orig_sessionIndex = c_sessionIndex;
+    
+    c_menuSelectedIndex = 0;
+    menu_active = true;
+    sendCommandToJava(0x01, 0); // CMD_OPEN_MENU
+}
+
+void apply_and_close_menu() {
+    menu_active = false;
+    
+    // Check what changed and send to Java
+    if (c_rotation != orig_rotation) {
+        rotate = c_rotation;
+        sendCommandToJava(0x03, c_rotation);
+    }
+    if (c_speedMultiplier != orig_speedMultiplier) {
+        sendCommandToJava(0x04, (int)(c_speedMultiplier * 10));
+    }
+    if (c_scaleQuality != orig_scaleQuality) {
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
+        sendCommandToJava(0x09, c_scaleQuality);
+    }
+    if (c_showKey != orig_showKey) {
+        sendCommandToJava(0x05, c_showKey ? 1 : 0);
+    }
+    if (c_showFpsPosition != orig_showFpsPosition) {
+        sendCommandToJava(0x06, c_showFpsPosition);
+    }
+    if (c_runInBackground != orig_runInBackground) {
+        sendCommandToJava(0x07, c_runInBackground ? 1 : 0);
+    }
+    if (c_sessionIndex != orig_sessionIndex) {
+        sendCommandToJava(0x08, c_sessionIndex);
+    }
+    
+    sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
+}
+
+void cancel_and_close_menu() {
+    menu_active = false;
+    
+    c_rotation = orig_rotation;
+    c_speedMultiplier = orig_speedMultiplier;
+    c_scaleQuality = orig_scaleQuality;
+    c_showKey = orig_showKey;
+    c_showFpsPosition = orig_showFpsPosition;
+    c_runInBackground = orig_runInBackground;
+    c_sessionIndex = orig_sessionIndex;
+    
+    rotate = c_rotation;
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
+    
+    sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
+}
+
+const float SPEED_STEPS[] = {
+    0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.2f, 1.5f, 2.0f, 3.0f, 5.0f, 7.0f, 10.0f, 15.0f, 20.0f
+};
+const int NUM_SPEED_STEPS = sizeof(SPEED_STEPS) / sizeof(SPEED_STEPS[0]);
+
+float float_abs(float x) {
+    return x < 0 ? -x : x;
+}
+
+int get_closest_speed_step_index(float speed) {
+    int closest_idx = 0;
+    float min_diff = 999.0f;
+    for (int i = 0; i < NUM_SPEED_STEPS; i++) {
+        float diff = float_abs(SPEED_STEPS[i] - speed);
+        if (diff < min_diff) {
+            min_diff = diff;
+            closest_idx = i;
+        }
+    }
+    return closest_idx;
+}
+
 void handle_menu_change(bool right) {
     int dir = right ? 1 : -1;
     switch (c_menuSelectedIndex) {
         case 0: // Rotation
             c_rotation = (c_rotation + dir + 4) % 4;
-            rotate = c_rotation; // update global rotation flag in C++
-            sendCommandToJava(0x03, c_rotation);
             break;
-        case 1: // Speed
-            c_speedMultiplier += dir * 0.5f;
-            if (c_speedMultiplier < 0.5f) c_speedMultiplier = 0.5f;
-            if (c_speedMultiplier > 3.0f) c_speedMultiplier = 3.0f;
-            sendCommandToJava(0x04, (int)(c_speedMultiplier * 10)); // send speed * 10
+        case 1: { // Speed
+            int idx = get_closest_speed_step_index(c_speedMultiplier);
+            idx += dir;
+            if (idx < 0) idx = 0;
+            if (idx >= NUM_SPEED_STEPS) idx = NUM_SPEED_STEPS - 1;
+            c_speedMultiplier = SPEED_STEPS[idx];
             break;
+        }
         case 2: // Filter (Scale Quality)
             c_scaleQuality = 1 - c_scaleQuality;
-            // Update SDL Render hint in real-time
-            SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
-            sendCommandToJava(0x09, c_scaleQuality);
             break;
         case 3: // Show keycode
             c_showKey = !c_showKey;
-            sendCommandToJava(0x05, c_showKey ? 1 : 0);
             break;
         case 4: // Show FPS
             c_showFpsPosition = (c_showFpsPosition + dir + 5) % 5;
-            sendCommandToJava(0x06, c_showFpsPosition);
             break;
         case 5: // Run in background
             c_runInBackground = !c_runInBackground;
-            sendCommandToJava(0x07, c_runInBackground ? 1 : 0);
             break;
         case 6: // Switch session
-            c_sessionIndex = (c_sessionIndex + dir + 2) % 2;
-            sendCommandToJava(0x08, c_sessionIndex);
+            c_sessionIndex = (c_sessionIndex + dir + c_sessionCount) % c_sessionCount;
             break;
     }
 }
@@ -407,12 +527,23 @@ void draw_menu_ui(SDL_Renderer* renderer) {
 
     // Prepare label values
     std::string rotation_str = std::to_string(c_rotation * 90) + " deg";
-    std::string speed_str = "x" + std::to_string(c_speedMultiplier).substr(0, 3);
+    char speed_buf[32];
+    if (c_speedMultiplier == (int)c_speedMultiplier) {
+        sprintf(speed_buf, "x%d", (int)c_speedMultiplier);
+    } else {
+        sprintf(speed_buf, "x%.1f", c_speedMultiplier);
+    }
+    std::string speed_str = speed_buf;
     std::string quality_str = (c_scaleQuality == 1) ? "Bat" : "Tat";
     std::string showkey_str = c_showKey ? "Bat" : "Tat";
     std::string showfps_str = (c_showFpsPosition > 0) ? ("Vi tri " + std::to_string(c_showFpsPosition)) : "Tat";
     std::string runinbg_str = c_runInBackground ? "Bat" : "Tat";
-    std::string session_str = "Game " + std::to_string(c_sessionIndex);
+    std::string session_str;
+    if (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionNames.size()) {
+        session_str = c_sessionNames[c_sessionIndex];
+    } else {
+        session_str = "Khong co game de chuyen";
+    }
 
     struct MenuItem {
         std::string label;
@@ -591,24 +722,19 @@ void loadOverlay(SDL_Rect &rect)
 
 void startStreaming()
 {
-	size_t pitch,ropitch;
-	SDL_Rect dest,rodest;
+	size_t pitch;
+	SDL_Rect dest;
 	
 	dest= getDestinationRect(source_width,source_height);
 	pitch= source_width * sizeof(char) * BYTES;
 	//纹理大小是jar游戏大小
 	mTexture = SDL_CreateTexture(mRenderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, source_width, source_height);
 	
-	rodest= getDestinationRect(source_height,source_width);
-	ropitch= source_height * sizeof(char) * BYTES;
-	romTexture = SDL_CreateTexture(mRenderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING,  source_height,source_width);
-
 	//loadBackground();
 	//loadOverlay(dest);
 	
 	size_t num_chars = source_width * source_height * BYTES;
 	unsigned char* frame = new unsigned char[num_chars];
-	unsigned char* tmp_frame = new unsigned char[num_chars];
 	
 	//从输入流里读取到frame
 	while (capturing)
@@ -616,12 +742,10 @@ void startStreaming()
 		// Check hotkey hold duration
 		if (hotkey_pressed && !hotkey_triggered_menu) {
 			if (SDL_GetTicks() - hotkey_press_time >= 1000) {
-				menu_active = !menu_active;
 				if (menu_active) {
-					c_menuSelectedIndex = 0;
-					sendCommandToJava(0x01, 0); // CMD_OPEN_MENU
+					cancel_and_close_menu();
 				} else {
-					sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
+					open_menu();
 				}
 				hotkey_triggered_menu = true;
 			}
@@ -674,21 +798,7 @@ void startStreaming()
 			}
 		}
 		
-		if(rotate==1)
-		{
-			
-			rot(frame,tmp_frame,source_width, source_height);
-			drawFrame(tmp_frame, romTexture,ropitch, &rodest);
-		}
-		else if(rotate==2)
-		{
-			rot2(frame,tmp_frame,source_width, source_height);
-			drawFrame(tmp_frame, romTexture,ropitch, &rodest);
-		}
-		else
-		{
-			drawFrame(frame, mTexture,pitch, &dest);
-		}
+		drawFrame(frame, mTexture,pitch, &dest);
 		
 	}
 
@@ -697,7 +807,6 @@ void startStreaming()
 		SDL_JoystickClose(g_joystick);
 	}
 	SDL_DestroyTexture(mTexture);
-	SDL_DestroyTexture(romTexture);
 	//SDL_DestroyTexture(mBackground);
 	
 	// SDL_DestroyTexture(mOverlay);
@@ -707,7 +816,6 @@ void startStreaming()
 	
     SDL_DestroyWindow(mWindow);
 	delete[] frame;
-	delete[] tmp_frame;
 }
 
 void updateMouse(int direct)
@@ -852,7 +960,9 @@ void *startCapturing(void *args)
 					}
 				
 					int key = event.jbutton.button;
-
+					// log key
+					printf("[sdl] key: %d %d\n", key, event.type);
+					fflush(stdout);
 					// --- Intercept/Handle SELECT (Hotkey) and Menu Mode (Joystick) ---
 					if (key != M_select && event.type == SDL_JOYBUTTONDOWN) {
 						hotkey_pressed = false;
@@ -862,8 +972,7 @@ void *startCapturing(void *args)
 						if (event.type == SDL_JOYBUTTONDOWN) {
 							mod = 1;
 							if (menu_active) {
-								menu_active = false;
-								sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
+								cancel_and_close_menu();
 							} else {
 								hotkey_pressed = true;
 								hotkey_press_time = SDL_GetTicks();
@@ -896,12 +1005,13 @@ void *startCapturing(void *args)
 								handle_menu_change(true);
 							} else if (key == M_start) {
 								if (c_menuSelectedIndex == 7) {
-									menu_active = false;
+									apply_and_close_menu();
 									sendCommandToJava(0x08, 0); // CMD_KEY_CONFIG
+								} else {
+									apply_and_close_menu();
 								}
 							} else if (key == M_select) {
-								menu_active = false;
-								sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
+								cancel_and_close_menu();
 							}
 						}
 						break; // Intercept: don't send to Java
@@ -1124,8 +1234,7 @@ void *startCapturing(void *args)
 						if (event.type == SDL_KEYDOWN) {
 							if (!event.key.repeat) {
 								if (menu_active) {
-									menu_active = false;
-									sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
+									cancel_and_close_menu();
 								} else {
 									hotkey_pressed = true;
 									hotkey_press_time = SDL_GetTicks();
@@ -1158,12 +1267,13 @@ void *startCapturing(void *args)
 								handle_menu_change(true);
 							} else if (key == SDLK_RETURN) {
 								if (c_menuSelectedIndex == 7) {
-									menu_active = false;
+									apply_and_close_menu();
 									sendCommandToJava(0x08, 0); // CMD_KEY_CONFIG
+								} else {
+									apply_and_close_menu();
 								}
 							} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
-								menu_active = false;
-								sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
+								cancel_and_close_menu();
 							}
 						}
 						break; // Intercept: don't send to Java
@@ -1419,6 +1529,48 @@ int main(int argc, char* argv[])
 		if(argc >= 4)
 		{
 			scale_quality = atoi(argv[3]);
+			c_scaleQuality = scale_quality;
+		}
+		if(argc >= 5)
+		{
+			c_rotation = atoi(argv[4]);
+			rotate = c_rotation;
+		}
+		if(argc >= 6)
+		{
+			c_speedMultiplier = atof(argv[5]);
+		}
+		if(argc >= 7)
+		{
+			c_showKey = (atoi(argv[6]) == 1);
+		}
+		if(argc >= 8)
+		{
+			c_showFpsPosition = atoi(argv[7]);
+		}
+		if(argc >= 9)
+		{
+			c_runInBackground = (atoi(argv[8]) == 1);
+		}
+		if(argc >= 10)
+		{
+			c_sessionIndex = atoi(argv[9]);
+			if (c_sessionIndex < 0) c_sessionIndex = 0;
+		}
+		if(argc >= 11)
+		{
+			c_sessionCount = atoi(argv[10]);
+			if (c_sessionCount < 1) c_sessionCount = 1;
+		}
+		if(argc >= 12)
+		{
+			c_sessionNames.clear();
+			std::string names_str = argv[11];
+			std::stringstream ss(names_str);
+			std::string name;
+			while (std::getline(ss, name, '|')) {
+				c_sessionNames.push_back(name);
+			}
 		}
 		
 		display_width = 640;

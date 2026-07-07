@@ -64,8 +64,8 @@ public class Anbu {
 	private final SDL sdl;
 	// public Audio au;
 
-	private final int lcdWidth;
-	private final int lcdHeight;
+	private int lcdWidth;
+	private int lcdHeight;
 
 	private final boolean[] pressedKeys = new boolean[128];
 
@@ -241,6 +241,7 @@ public class Anbu {
 	public Hashtable<String, Integer> keyMap = new Hashtable<>();
 
 	public Anbu(String args[]) {
+		instance = this;
 		sdl = new SDL();
 		// au=new Audio();
 
@@ -1050,7 +1051,7 @@ public class Anbu {
 			showFpsPosition = 0;
 		}
 		org.recompile.mobile.Mobile.runInBackground = Boolean
-				.parseBoolean(config.settings.getOrDefault("runInBackground", "false"));
+				.parseBoolean(config.settings.getOrDefault("runInBackground", "true"));
 	}
 
 	private class SDL {
@@ -1067,10 +1068,32 @@ public class Anbu {
 			try {
 				int width = (screenRotation == 1 || screenRotation == 3) ? lcdHeight : lcdWidth;
 				int height = (screenRotation == 1 || screenRotation == 3) ? lcdWidth : lcdHeight;
-				String[] args = { "./sdl_interface", String.valueOf(width), String.valueOf(height),
-						String.valueOf(scaleQuality) };
+
+				StringBuilder sb = new StringBuilder();
+				for (int i = 0; i < org.recompile.mobile.Mobile.sessions.size(); i++) {
+					if (i > 0)
+						sb.append("|");
+					sb.append(org.recompile.mobile.Mobile.sessions.get(i).appName);
+				}
+				String sessionsNames = sb.toString();
+
+				String[] args = {
+						"./sdl_interface",
+						String.valueOf(width),
+						String.valueOf(height),
+						String.valueOf(scaleQuality),
+						String.valueOf(screenRotation),
+						String.valueOf(speedMultiplier),
+						String.valueOf(showKey ? 1 : 0),
+						String.valueOf(showFpsPosition),
+						String.valueOf(org.recompile.mobile.Mobile.runInBackground ? 1 : 0),
+						String.valueOf(org.recompile.mobile.Mobile.activeSessionIndex),
+						String.valueOf(org.recompile.mobile.Mobile.sessions.size()),
+						sessionsNames
+				};
 
 				ProcessBuilder processBuilder = new ProcessBuilder(args);
+				processBuilder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
 
 				proc = processBuilder.start();
 
@@ -1117,7 +1140,14 @@ public class Anbu {
 
 		public void stop() {
 			keytimer.cancel();
-			proc.destroy();
+			if (proc != null) {
+				proc.destroy();
+				try {
+					proc.waitFor();
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			}
 			frame = null;
 			keys = null;
 		}
@@ -1177,7 +1207,7 @@ public class Anbu {
 														public void run() {
 															Mobile.getPlatform().keyReleased(mobikey);
 														}
-													}, 80, java.util.concurrent.TimeUnit.MILLISECONDS);
+													}, 300, java.util.concurrent.TimeUnit.MILLISECONDS);
 												}
 											}
 										} else {
@@ -1279,11 +1309,11 @@ public class Anbu {
 									mobikey = getMobileKey(code, isPressed);
 									break;
 								case 2: // Chế độ Lệnh hệ thống (Command Mode)
-									{
-										int cmdId = din[1];
-										int cmdVal = ((din[2] & 0xFF) << 16) | ((din[3] & 0xFF) << 8) | (din[4] & 0xFF);
-										handleSdlCommand(cmdId, cmdVal);
-									}
+								{
+									int cmdId = din[1];
+									int cmdVal = ((din[2] & 0xFF) << 16) | ((din[3] & 0xFF) << 8) | (din[4] & 0xFF);
+									handleSdlCommand(cmdId, cmdVal);
+								}
 									return;
 								case 1:// Chế độ cảm ứng (chạm)
 
@@ -1351,6 +1381,7 @@ public class Anbu {
 		} // timer
 	} // sdl
 
+	public static Anbu instance;
 	public static Boolean hotKeyPress = false;
 	public static volatile boolean menuWasShown = false;
 	public static float speedMultiplier = 1.0f;
@@ -1362,7 +1393,21 @@ public class Anbu {
 			15.0f, 20.0f
 	};
 
+	public void onSessionSwitched() {
+		guideShowing = false;
+		lcdWidth = org.recompile.mobile.Mobile.getPlatform().lcdWidth;
+		lcdHeight = org.recompile.mobile.Mobile.getPlatform().lcdHeight;
+		screenRotation = Integer
+				.parseInt(config.settings.getOrDefault("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
+		speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.2"));
+		org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
+		// sdl.restart();
+		GetConfigKey();
+		configuringKeys = false;
+	}
+
 	private void handleSdlCommand(int cmdId, int value) {
+		System.out.println("handleSdlCommand: cmdId=" + cmdId + ", value=" + value);
 		switch (cmdId) {
 			case 0x01: // CMD_OPEN_MENU
 				guideShowing = true; // Block painter rendering loop
@@ -1385,6 +1430,9 @@ public class Anbu {
 				screenRotation = value;
 				config.settings.put("rotation_" + lcdWidth + "x" + lcdHeight, String.valueOf(screenRotation));
 				config.saveConfig();
+				guideShowing = false;
+				sdl.restart();
+				GetConfigKey();
 				break;
 
 			case 0x04: // CMD_SET_SPEED
@@ -1405,7 +1453,34 @@ public class Anbu {
 				break;
 
 			case 0x08: // CMD_SWITCH_GAME
-				// Handle game session switching if needed
+				if (value >= 0 && value < org.recompile.mobile.Mobile.sessions.size()
+						&& value != org.recompile.mobile.Mobile.activeSessionIndex) {
+					guideShowing = false;
+					org.recompile.mobile.Mobile.switchToSession(value);
+
+					// Update local screen resolution to match the new session
+					// lcdWidth = org.recompile.mobile.Mobile.getPlatform().lcdWidth;
+					// lcdHeight = org.recompile.mobile.Mobile.getPlatform().lcdHeight;
+
+					// Re-load configurations for the target game session
+					// screenRotation = Integer
+					// .parseInt(config.settings.getOrDefault("rotation_" + lcdWidth + "x" +
+					// lcdHeight, "0"));
+					speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.2"));
+					org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
+
+					// sdl.restart();
+					// GetConfigKey();
+					// configuringKeys = false;
+				}
+				break;
+
+			case 0x09: // CMD_SET_SCALE_QUALITY
+				scaleQuality = value;
+				config.settings.put("scaleQuality", String.valueOf(scaleQuality));
+				config.saveConfig();
+				guideShowing = false;
+				sdl.restart();
 				break;
 		}
 	}

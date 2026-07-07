@@ -39,6 +39,7 @@ public abstract class MIDlet {
 	public static String gameFileDir = ".";
 
 	private Display display = new Display();
+	private boolean destroying = false;
 
 	protected MIDlet() {
 		System.out.println("Create MIDlet");
@@ -73,6 +74,11 @@ public abstract class MIDlet {
 	}
 
 	public final void notifyDestroyed() {
+		if (destroying) {
+			return;
+		}
+		destroying = true;
+
 		// Find which session this MIDlet belongs to
 		int currentIdx = -1;
 		for (int i = 0; i < org.recompile.mobile.Mobile.sessions.size(); i++) {
@@ -92,6 +98,7 @@ public abstract class MIDlet {
 		// user can return to it.
 		if (currentIdx != org.recompile.mobile.Mobile.activeSessionIndex && currentIdx != -1) {
 			System.out.println("[notifyDestroyed] Ignored destroy request from background session: " + currentIdx);
+			destroying = false;
 			return;
 		}
 
@@ -127,6 +134,10 @@ public abstract class MIDlet {
 			System.out.println("[notifyDestroyed] Switching to remaining session index: " + targetIdx);
 			org.recompile.mobile.Mobile.activeSessionIndex = -1;
 			org.recompile.mobile.Mobile.switchToSession(targetIdx);
+
+			if (org.recompile.freej2me.Anbu.instance != null) {
+				org.recompile.freej2me.Anbu.instance.onSessionSwitched();
+			}
 		} else {
 			System.out.println("[notifyDestroyed] No remaining sessions. Shutting down JVM.");
 			SdlMixerManager.shutdown();

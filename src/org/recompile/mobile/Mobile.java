@@ -259,6 +259,26 @@ public class Mobile {
 	public static java.util.List<GameSession> sessions = new java.util.ArrayList<>();
 	public static int activeSessionIndex = -1;
 
+	public static void saveStateFile() {
+		try {
+			java.io.File file = new java.io.File("freej2me_state.txt");
+			java.io.PrintWriter pw = new java.io.PrintWriter(new java.io.FileWriter(file));
+			pw.println(activeSessionIndex);
+			pw.println(sessions.size());
+			
+			StringBuilder sb = new StringBuilder();
+			for (int i = 0; i < sessions.size(); i++) {
+				if (i > 0) sb.append("|");
+				sb.append(sessions.get(i).appName);
+			}
+			pw.println(sb.toString());
+			pw.close();
+			System.out.println("[SessionManager] Saved state to freej2me_state.txt. Active=" + activeSessionIndex + ", Count=" + sessions.size());
+		} catch (Exception e) {
+			e.printStackTrace();
+		}
+	}
+
 	public static void saveCurrentSession(String jarPath) {
 		if (platform == null) return;
 		if (jarPath == null) jarPath = "";
@@ -281,6 +301,7 @@ public class Mobile {
 				sessions.set(i, new GameSession(jarPath, appName, platform, display, platform.loader, javax.microedition.midlet.MIDlet.properties));
 				activeSessionIndex = i;
 				System.out.println("[SessionManager] Updated session at index " + i + " for JAR: " + appName);
+				saveStateFile();
 				return;
 			}
 		}
@@ -290,6 +311,7 @@ public class Mobile {
 		sessions.add(newSession);
 		activeSessionIndex = sessions.size() - 1;
 		System.out.println("[SessionManager] Registered new session at index " + activeSessionIndex + " for JAR: " + appName);
+		saveStateFile();
 	}
 
 	public static void switchToSession(int targetIndex) {
@@ -343,6 +365,7 @@ public class Mobile {
 		}
 
 		System.out.println("[SessionManager] Switched to session: " + target.appName);
+		saveStateFile();
 	}
 
 	public static void loadAndSwitchToJar(final String jarPath) {
