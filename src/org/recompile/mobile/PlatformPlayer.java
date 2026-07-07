@@ -429,7 +429,11 @@ public class PlatformPlayer implements Player
 		
 		public void setVolume(int vol)
 		{
-			manager.sdlMixerSetVolume(vol);
+			if (org.recompile.mobile.SdlMixerManager.systemMute) {
+				// Muted, do not set volume in native mixer
+			} else {
+				manager.sdlMixerSetVolume(vol);
+			}
 		}
 		
 		public void onPlaybackComplete()
@@ -569,7 +573,11 @@ public class PlatformPlayer implements Player
 		
 		public void setVolume(int vol)
 		{
-			manager.sdlMixerSetVolumeWav(vol);
+			if (org.recompile.mobile.SdlMixerManager.systemMute) {
+				// Muted, do not set volume in native mixer
+			} else {
+				manager.sdlMixerSetVolumeWav(vol);
+			}
 		}
 		
 	}

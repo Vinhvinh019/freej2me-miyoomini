@@ -89,6 +89,7 @@ public class SdlMixerManager{
     
     // ========== Java封装方法 ==========
     
+    public static volatile boolean systemMute = false;
     private static boolean initialized = false;
     private long currentMusicHandle = 0;
 	private int loops = 0;

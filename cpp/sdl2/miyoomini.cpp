@@ -25,7 +25,9 @@ along with FreeJ2ME.  If not, see http://www.gnu.org/licenses/
 #include <iostream>
 #include <pthread.h>
 #include <SDL2/SDL.h>
+#include <sys/select.h>
 #include "cJSON.h"
+#include "font8x8.h"
 
 #define BYTES 2
 //miyoo mini
@@ -125,6 +127,19 @@ void sendKey(int key, bool pressed)
 	fwrite(&bytes, sizeof(Uint8), 5, stdout);
 }
 
+void sendCommandToJava(unsigned char cmd_id, int value)
+{
+	unsigned char bytes [5];
+	bytes[0] = 0x20; // 0x20 indicates Command Mode
+	bytes[1] = cmd_id;
+	bytes[2] = (unsigned char) (value >> 16 & 0xFF);
+	bytes[3] = (unsigned char) (value >> 8 & 0xFF);
+	bytes[4] = (unsigned char) (value & 0xFF);
+	
+	fwrite(&bytes, sizeof(unsigned char), 5, stdout);
+	fflush(stdout);
+}
+
 bool sendQuitEvent()
 {
 	SDL_Event* quit = new SDL_Event();
@@ -154,6 +169,28 @@ bool updateFrame(size_t num_chars, unsigned char* buffer, FILE* input = stdin)
 	return read_count == num_chars;
 }
 
+int updateFrameTimeout(size_t num_chars, unsigned char* buffer, int timeout_ms)
+{
+	int fd = fileno(stdin);
+	fd_set fds;
+	FD_ZERO(&fds);
+	FD_SET(fd, &fds);
+	
+	struct timeval tv;
+	tv.tv_sec = timeout_ms / 1000;
+	tv.tv_usec = (timeout_ms % 1000) * 1000;
+	
+	int ret = select(fd + 1, &fds, NULL, NULL, &tv);
+	if (ret > 0) {
+		int read_count = fread(buffer, sizeof(char), num_chars, stdin);
+		if (read_count == num_chars) {
+			return 1; // Success
+		}
+		return -1; // EOF or read error
+	}
+	return 0; // Timeout
+}
+
 
 void rot(unsigned char* src,unsigned char*dest,int w,int h)
 {
@@ -179,6 +216,133 @@ void rot2(unsigned char* src,unsigned char*dest,int w,int h)
 			//dest[(w-i-1)*h*3+j*3+2]=src[(h-j-1)*w*3+(w-i)*3+2];
 		}
 	}
+}
+
+// --- Menu State and UI Drawing in C++ ---
+bool menu_active = false;
+int c_menuSelectedIndex = 0;
+int c_rotation = 0;
+float c_speedMultiplier = 1.0f;
+int c_scaleQuality = 0;
+bool c_showKey = false;
+int c_showFpsPosition = 0;
+bool c_runInBackground = false;
+int c_sessionIndex = 0;
+
+// Hotkey holding variables
+bool hotkey_pressed = false;
+Uint32 hotkey_press_time = 0;
+bool hotkey_triggered_menu = false;
+
+void handle_menu_change(bool right) {
+    int dir = right ? 1 : -1;
+    switch (c_menuSelectedIndex) {
+        case 0: // Rotation
+            c_rotation = (c_rotation + dir + 4) % 4;
+            rotate = c_rotation; // update global rotation flag in C++
+            sendCommandToJava(0x03, c_rotation);
+            break;
+        case 1: // Speed
+            c_speedMultiplier += dir * 0.5f;
+            if (c_speedMultiplier < 0.5f) c_speedMultiplier = 0.5f;
+            if (c_speedMultiplier > 3.0f) c_speedMultiplier = 3.0f;
+            sendCommandToJava(0x04, (int)(c_speedMultiplier * 10)); // send speed * 10
+            break;
+        case 2: // Filter (Scale Quality)
+            c_scaleQuality = 1 - c_scaleQuality;
+            // Update SDL Render hint in real-time
+            SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
+            sendCommandToJava(0x09, c_scaleQuality);
+            break;
+        case 3: // Show keycode
+            c_showKey = !c_showKey;
+            sendCommandToJava(0x05, c_showKey ? 1 : 0);
+            break;
+        case 4: // Show FPS
+            c_showFpsPosition = (c_showFpsPosition + dir + 5) % 5;
+            sendCommandToJava(0x06, c_showFpsPosition);
+            break;
+        case 5: // Run in background
+            c_runInBackground = !c_runInBackground;
+            sendCommandToJava(0x07, c_runInBackground ? 1 : 0);
+            break;
+        case 6: // Switch session
+            c_sessionIndex = (c_sessionIndex + dir + 2) % 2;
+            sendCommandToJava(0x08, c_sessionIndex);
+            break;
+    }
+}
+
+void draw_menu_ui(SDL_Renderer* renderer) {
+    // 1. Semi-transparent overlay
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 20, 24, 35, 200);
+    SDL_RenderFillRect(renderer, NULL);
+
+    // 2. Menu background box (640x480 screen assumed, center box 500x380)
+    SDL_Rect menu_box = { 70, 50, 500, 380 };
+    SDL_SetRenderDrawColor(renderer, 35, 45, 65, 255);
+    SDL_RenderFillRect(renderer, &menu_box);
+    SDL_SetRenderDrawColor(renderer, 60, 80, 110, 255);
+    SDL_RenderDrawRect(renderer, &menu_box);
+
+    // Colors
+    SDL_Color gold = { 255, 215, 0, 255 };
+    SDL_Color white = { 255, 255, 255, 255 };
+    SDL_Color cyan = { 0, 220, 255, 255 };
+    SDL_Color gray = { 180, 180, 180, 255 };
+
+    // Header
+    draw_string(renderer, "CAU HINH HE THONG", 220, 70, 2, gold);
+    draw_string(renderer, "Up/Down: Chon | Left/Right: Thay doi", 180, 105, 1, gray);
+
+    // Prepare label values
+    std::string rotation_str = std::to_string(c_rotation * 90) + " deg";
+    std::string speed_str = "x" + std::to_string(c_speedMultiplier).substr(0, 3);
+    std::string quality_str = (c_scaleQuality == 1) ? "Bat" : "Tat";
+    std::string showkey_str = c_showKey ? "Bat" : "Tat";
+    std::string showfps_str = (c_showFpsPosition > 0) ? ("Vi tri " + std::to_string(c_showFpsPosition)) : "Tat";
+    std::string runinbg_str = c_runInBackground ? "Bat" : "Tat";
+    std::string session_str = "Game " + std::to_string(c_sessionIndex);
+
+    struct MenuItem {
+        std::string label;
+        std::string value;
+    };
+
+    MenuItem items[] = {
+        { "Xoay man hinh", rotation_str },
+        { "Toc do game", speed_str },
+        { "Muot hinh anh", quality_str },
+        { "Hien thi ma phim", showkey_str },
+        { "Hien thi FPS", showfps_str },
+        { "Chay duoi nen", runinbg_str },
+        { "Chuyen game", session_str },
+        { "Cau hinh lai phim", "[Nhan Start]" }
+    };
+
+    // Draw rows
+    int start_y = 140;
+    int row_height = 30;
+    for (int i = 0; i < 8; i++) {
+        int y = start_y + i * row_height;
+        if (i == c_menuSelectedIndex) {
+            SDL_Rect select_rect = { 80, y - 4, 480, row_height - 2 };
+            SDL_SetRenderDrawColor(renderer, 55, 80, 120, 255);
+            SDL_RenderFillRect(renderer, &select_rect);
+            SDL_SetRenderDrawColor(renderer, 0, 220, 255, 255);
+            SDL_RenderDrawRect(renderer, &select_rect);
+            
+            draw_string(renderer, items[i].label, 100, y, 1, gold);
+            draw_string(renderer, "< " + items[i].value + " >", 360, y, 1, cyan);
+        } else {
+            draw_string(renderer, items[i].label, 100, y, 1, white);
+            draw_string(renderer, items[i].value, 380, y, 1, white);
+        }
+    }
+
+    // Footer
+    draw_string(renderer, "Select: Thoat | Start: Xac nhan", 210, 395, 1, gray);
 }
 
 void drawFrame(unsigned char *frame, SDL_Texture *mTexture,size_t pitch, SDL_Rect *dest, int interFrame = 16)
@@ -290,8 +454,39 @@ void startStreaming()
 	unsigned char* tmp_frame = new unsigned char[num_chars];
 	
 	//从输入流里读取到frame
-	while (capturing && updateFrame(num_chars, frame) || !sendQuitEvent())
+	while (capturing)
 	{
+		// Check hotkey hold duration
+		if (hotkey_pressed && !hotkey_triggered_menu) {
+			if (SDL_GetTicks() - hotkey_press_time >= 1000) {
+				menu_active = !menu_active;
+				if (menu_active) {
+					c_menuSelectedIndex = 0;
+					sendCommandToJava(0x01, 0); // CMD_OPEN_MENU
+				} else {
+					sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
+				}
+				hotkey_triggered_menu = true;
+			}
+		}
+
+		if (menu_active) {
+			SDL_RenderClear(mRenderer);
+			draw_menu_ui(mRenderer);
+			SDL_RenderPresent(mRenderer);
+			SDL_Delay(16); // ~60fps
+			continue;
+		}
+
+		int frame_state = updateFrameTimeout(num_chars, frame, 16);
+		if (frame_state == 0) { // Timeout
+			continue;
+		}
+		if (frame_state == -1) { // EOF or error
+			if (!sendQuitEvent()) {
+				break;
+			}
+		}
 		if(rotate==1)
 		{
 			
@@ -387,6 +582,60 @@ void *startCapturing(void *args)
 					}
 				
 					int key = event.key.keysym.sym;
+
+					// --- Intercept/Handle SELECT/TAB (Hotkey) and Menu Mode (Keyboard / Miyoo Mini Gamepad) ---
+					if (key != SDLK_TAB && key != SDLK_RCTRL && event.type == SDL_KEYDOWN) {
+						hotkey_pressed = false;
+					}
+
+					if (key == SDLK_TAB || key == SDLK_RCTRL) {
+						if (event.type == SDL_KEYDOWN) {
+							if (!event.key.repeat) {
+								if (menu_active) {
+									menu_active = false;
+									sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
+								} else {
+									hotkey_pressed = true;
+									hotkey_press_time = SDL_GetTicks();
+									hotkey_triggered_menu = false;
+								}
+							}
+						} else if (event.type == SDL_KEYUP) {
+							if (hotkey_pressed) {
+								hotkey_pressed = false;
+								if (!hotkey_triggered_menu) {
+									// Tap: forward key to Java
+									sendKey(key, true);
+									sendKey(key, false);
+									fflush(stdout);
+								}
+							}
+						}
+						break; // Intercept
+					}
+
+					if (menu_active) {
+						if (event.type == SDL_KEYDOWN) {
+							if (key == SDLK_UP) {
+								c_menuSelectedIndex = (c_menuSelectedIndex - 1 + 8) % 8;
+							} else if (key == SDLK_DOWN) {
+								c_menuSelectedIndex = (c_menuSelectedIndex + 1) % 8;
+							} else if (key == SDLK_LEFT) {
+								handle_menu_change(false);
+							} else if (key == SDLK_RIGHT) {
+								handle_menu_change(true);
+							} else if (key == SDLK_RETURN) { // Start key
+								if (c_menuSelectedIndex == 7) {
+									menu_active = false;
+									sendCommandToJava(0x08, 0); // CMD_KEY_CONFIG
+								}
+							} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) { // Select / Esc
+								menu_active = false;
+								sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
+							}
+						}
+						break; // Intercept: don't send to Java
+					}
 					
 					if (key == SDLK_ESCAPE) {
 						sendKey(key, event.key.state == SDL_PRESSED);

@@ -1197,16 +1197,6 @@ public class Anbu {
 														}
 													}
 												}, 2000, java.util.concurrent.TimeUnit.MILLISECONDS);
-											} else {
-												scheduler.schedule(new Runnable() {
-													public void run() {
-														if (hotKeyPress && hotkeyPressTime == pressTime
-																&& !guideShowing
-																&& !configuringKeys && !popupShowing) {
-															showHotkeyGuide();
-														}
-													}
-												}, 1000, java.util.concurrent.TimeUnit.MILLISECONDS);
 											}
 										}
 										continue keyReadLoop;
@@ -1288,6 +1278,13 @@ public class Anbu {
 
 									mobikey = getMobileKey(code, isPressed);
 									break;
+								case 2: // Chế độ Lệnh hệ thống (Command Mode)
+									{
+										int cmdId = din[1];
+										int cmdVal = ((din[2] & 0xFF) << 16) | ((din[3] & 0xFF) << 8) | (din[4] & 0xFF);
+										handleSdlCommand(cmdId, cmdVal);
+									}
+									return;
 								case 1:// Chế độ cảm ứng (chạm)
 
 									x = ((din[1] << 8) & 0xFF00) | (din[2] & 0x00FF);
@@ -1364,6 +1361,54 @@ public class Anbu {
 			0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.2f, 1.5f, 2.0f, 3.0f, 5.0f, 7.0f, 10.0f,
 			15.0f, 20.0f
 	};
+
+	private void handleSdlCommand(int cmdId, int value) {
+		switch (cmdId) {
+			case 0x01: // CMD_OPEN_MENU
+				guideShowing = true; // Block painter rendering loop
+				org.recompile.mobile.SdlMixerManager.systemMute = true;
+				org.recompile.mobile.SdlMixerManager tempMute = new org.recompile.mobile.SdlMixerManager();
+				tempMute.sdlMixerSetVolume(0);
+				tempMute.sdlMixerSetVolumeWav(0);
+				Mobile.getPlatform().clearKeyStates();
+				break;
+
+			case 0x02: // CMD_CLOSE_MENU
+				guideShowing = false; // Resume painter rendering loop
+				org.recompile.mobile.SdlMixerManager.systemMute = false;
+				org.recompile.mobile.SdlMixerManager tempRestore = new org.recompile.mobile.SdlMixerManager();
+				tempRestore.sdlMixerSetVolume(soundLevel);
+				tempRestore.sdlMixerSetVolumeWav(soundLevel);
+				break;
+
+			case 0x03: // CMD_SET_ROTATION
+				screenRotation = value;
+				config.settings.put("rotation_" + lcdWidth + "x" + lcdHeight, String.valueOf(screenRotation));
+				config.saveConfig();
+				break;
+
+			case 0x04: // CMD_SET_SPEED
+				float speed = value / 10.0f; // Decode speed factor
+				org.recompile.mobile.Mobile.setSpeedMultiplier(speed);
+				break;
+
+			case 0x05: // CMD_SET_SHOW_KEY
+				showKey = (value == 1);
+				break;
+
+			case 0x06: // CMD_SET_SHOW_FPS
+				showFpsPosition = value;
+				break;
+
+			case 0x07: // CMD_SET_RUN_IN_BG
+				org.recompile.mobile.Mobile.runInBackground = (value == 1);
+				break;
+
+			case 0x08: // CMD_SWITCH_GAME
+				// Handle game session switching if needed
+				break;
+		}
+	}
 
 	private void handleMenuChange(boolean right) {
 		switch (menuSelectedIndex) {
