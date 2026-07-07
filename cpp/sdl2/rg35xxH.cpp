@@ -346,6 +346,7 @@ std::vector<std::string> c_sessionNames;
 bool hotkey_pressed = false;
 Uint32 hotkey_press_time = 0;
 bool hotkey_triggered_menu = false;
+bool hotkey_suppressed_keys[256] = {}; // Track keys suppressed while hotkey was held
 
 // --- Original settings storage ---
 int orig_rotation = 0;
@@ -508,8 +509,8 @@ void draw_menu_ui(SDL_Renderer* renderer) {
     SDL_SetRenderDrawColor(renderer, 20, 24, 35, 200);
     SDL_RenderFillRect(renderer, NULL);
 
-    // 2. Menu background box (640x480 screen assumed, center box 500x380)
-    SDL_Rect menu_box = { 70, 50, 500, 380 };
+    // 2. Menu background box (640x480 screen assumed, center box 540x410)
+    SDL_Rect menu_box = { 50, 35, 540, 410 };
     SDL_SetRenderDrawColor(renderer, 35, 45, 65, 255);
     SDL_RenderFillRect(renderer, &menu_box);
     SDL_SetRenderDrawColor(renderer, 60, 80, 110, 255);
@@ -522,8 +523,10 @@ void draw_menu_ui(SDL_Renderer* renderer) {
     SDL_Color gray = { 180, 180, 180, 255 };
 
     // Header
-    draw_string(renderer, "CAU HINH HE THONG", 220, 70, 2, gold);
-    draw_string(renderer, "Up/Down: Chon | Left/Right: Thay doi", 180, 105, 1, gray);
+    // "CAU HINH HE THONG" (17 chars) -> at scale 2: 17 * 8 * 2 = 272. Center: (640 - 272) / 2 = 184
+    draw_string(renderer, "CAU HINH HE THONG", 184, 55, 2, gold);
+    // "Up/Down: Chon | Left/Right: Thay doi" (36 chars) -> at scale 1: 36 * 8 = 288. Center: (640 - 288) / 2 = 176
+    draw_string(renderer, "Up/Down: Chon | Left/Right: Thay doi", 176, 85, 1, gray);
 
     // Prepare label values
     std::string rotation_str = std::to_string(c_rotation * 90) + " deg";
@@ -541,8 +544,11 @@ void draw_menu_ui(SDL_Renderer* renderer) {
     std::string session_str;
     if (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionNames.size()) {
         session_str = c_sessionNames[c_sessionIndex];
+        if (session_str.length() > 15) {
+            session_str = session_str.substr(0, 15);
+        }
     } else {
-        session_str = "Khong co game de chuyen";
+        session_str = "Khong co";
     }
 
     struct MenuItem {
@@ -558,31 +564,32 @@ void draw_menu_ui(SDL_Renderer* renderer) {
         { "Hien thi FPS", showfps_str },
         { "Chay duoi nen", runinbg_str },
         { "Chuyen game", session_str },
-        { "Cau hinh lai phim", "[Nhan Start]" }
+        { "Thiet lap phim", "[Nhan Start]" }
     };
 
     // Draw rows
-    int start_y = 140;
-    int row_height = 30;
+    int start_y = 115;
+    int row_height = 36;
     for (int i = 0; i < 8; i++) {
         int y = start_y + i * row_height;
         if (i == c_menuSelectedIndex) {
-            SDL_Rect select_rect = { 80, y - 4, 480, row_height - 2 };
+            SDL_Rect select_rect = { 60, y - 6, 520, row_height };
             SDL_SetRenderDrawColor(renderer, 55, 80, 120, 255);
             SDL_RenderFillRect(renderer, &select_rect);
             SDL_SetRenderDrawColor(renderer, 0, 220, 255, 255);
             SDL_RenderDrawRect(renderer, &select_rect);
             
-            draw_string(renderer, items[i].label, 100, y, 1, gold);
-            draw_string(renderer, "< " + items[i].value + " >", 360, y, 1, cyan);
+            draw_string(renderer, items[i].label, 80, y, 2, gold);
+            draw_string(renderer, "<" + items[i].value + ">", 330, y, 2, cyan);
         } else {
-            draw_string(renderer, items[i].label, 100, y, 1, white);
-            draw_string(renderer, items[i].value, 380, y, 1, white);
+            draw_string(renderer, items[i].label, 80, y, 2, white);
+            draw_string(renderer, items[i].value, 350, y, 2, white);
         }
     }
 
     // Footer
-    draw_string(renderer, "Select: Thoat | Start: Xac nhan", 210, 395, 1, gray);
+    // "Select: Huy | Start: Xong" (32 chars) -> at scale 1: 32 * 8 = 256. Center: (640 - 256) / 2 = 192
+    draw_string(renderer, "Select: Huy | Start: Xong", 192, 415, 1, gray);
 }
 
 void drawFrame(unsigned char *frame, SDL_Texture *mTexture,size_t pitch, SDL_Rect *dest, int interFrame = 16)
@@ -742,6 +749,9 @@ void startStreaming()
 		// Check hotkey hold duration
 		if (hotkey_pressed && !hotkey_triggered_menu) {
 			if (SDL_GetTicks() - hotkey_press_time >= 1000) {
+				// Cancel the key-down we already sent, then open menu
+				sendKey(SDLK_e, false);
+				fflush(stderr);
 				if (menu_active) {
 					cancel_and_close_menu();
 				} else {
@@ -965,7 +975,19 @@ void *startCapturing(void *args)
 					fflush(stdout);
 					// --- Intercept/Handle SELECT (Hotkey) and Menu Mode (Joystick) ---
 					if (key != M_select && event.type == SDL_JOYBUTTONDOWN) {
-						hotkey_pressed = false;
+						if (hotkey_pressed) {
+							// Another button pressed while SELECT held: suppress it (don't send to Java)
+							if (key < 256) hotkey_suppressed_keys[key] = true;
+							hotkey_pressed = false;
+							break; // Intercept: don't forward to Java
+						}
+					}
+					// Suppress the release of a button that was eaten by hotkey combo
+					if (key != M_select && event.type == SDL_JOYBUTTONUP) {
+						if (key < 256 && hotkey_suppressed_keys[key]) {
+							hotkey_suppressed_keys[key] = false;
+							break; // Intercept: don't forward release to Java
+						}
 					}
 
 					if (key == M_select) {
@@ -977,17 +999,20 @@ void *startCapturing(void *args)
 								hotkey_pressed = true;
 								hotkey_press_time = SDL_GetTicks();
 								hotkey_triggered_menu = false;
+								// Send key-down immediately so games can detect held state
+								sendKey(SDLK_e, true);
+								fflush(stderr);
 							}
 						} else if (event.type == SDL_JOYBUTTONUP) {
 							mod = 0;
 							if (hotkey_pressed) {
 								hotkey_pressed = false;
 								if (!hotkey_triggered_menu) {
-									// Tap SELECT: send keypress to Java (SELECT maps to SDLK_e in C++)
-									sendKey(SDLK_e, true);
+									// Quick tap: send key-up to complete the press cycle
 									sendKey(SDLK_e, false);
 									fflush(stderr);
 								}
+								// If menu was triggered: key-up was already sent before opening menu
 							}
 						}
 						break; // Intercept
@@ -1006,9 +1031,16 @@ void *startCapturing(void *args)
 							} else if (key == M_start) {
 								if (c_menuSelectedIndex == 7) {
 									apply_and_close_menu();
-									sendCommandToJava(0x08, 0); // CMD_KEY_CONFIG
+									sendCommandToJava(0x0A, 0); // CMD_KEY_CONFIG
 								} else {
 									apply_and_close_menu();
+								}
+							} else if (key == M_A) {
+								if (c_menuSelectedIndex == 6) {
+									apply_and_close_menu();
+								} else if (c_menuSelectedIndex == 7) {
+									apply_and_close_menu();
+									sendCommandToJava(0x0A, 0); // CMD_KEY_CONFIG
 								}
 							} else if (key == M_select) {
 								cancel_and_close_menu();
@@ -1268,7 +1300,7 @@ void *startCapturing(void *args)
 							} else if (key == SDLK_RETURN) {
 								if (c_menuSelectedIndex == 7) {
 									apply_and_close_menu();
-									sendCommandToJava(0x08, 0); // CMD_KEY_CONFIG
+									sendCommandToJava(0x0A, 0); // CMD_KEY_CONFIG
 								} else {
 									apply_and_close_menu();
 								}

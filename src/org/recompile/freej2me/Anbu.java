@@ -1482,6 +1482,32 @@ public class Anbu {
 				guideShowing = false;
 				sdl.restart();
 				break;
+
+			case 0x0A: // CMD_KEY_CONFIG
+				guideShowing = false;
+				new Thread(new Runnable() {
+					public void run() {
+						configuringKeys = true;
+						currentKeyIndex = 0;
+						if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+							if (!org.recompile.mobile.Mobile.runInBackground) {
+								Mobile.getPlatform().loader.pause();
+							} else {
+								Mobile.getPlatform().pauseAudio();
+								Mobile.getPlatform().clearKeyStates();
+							}
+						}
+						runKeyConfigWizard();
+						if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+							if (!org.recompile.mobile.Mobile.runInBackground) {
+								Mobile.getPlatform().loader.resume();
+							} else {
+								Mobile.getPlatform().resumeAudio();
+							}
+						}
+					}
+				}).start();
+				break;
 		}
 	}
 
