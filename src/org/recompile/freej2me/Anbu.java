@@ -1195,42 +1195,6 @@ public class Anbu {
 								case 0: // Chế độ phím
 									code = (din[1] << 24) | (din[2] << 16) | (din[3] << 8) | din[4];
 									boolean isPressed = din[0] % 2 != 0;
-									if (code == 9) {
-										hotKeyPress = isPressed;
-										System.out.println("Hotkey: " + hotKeyPress);
-										if (!isPressed) {
-											if (!menuWasShown) {
-												final int mobikey = getMobileKey(code, true);
-												if (mobikey != 0) {
-													Mobile.getPlatform().keyPressed(mobikey);
-													scheduler.schedule(new Runnable() {
-														public void run() {
-															Mobile.getPlatform().keyReleased(mobikey);
-														}
-													}, 300, java.util.concurrent.TimeUnit.MILLISECONDS);
-												}
-											}
-										} else {
-											menuWasShown = false;
-											final long pressTime = System.currentTimeMillis();
-											hotkeyPressTime = pressTime;
-											if (configuringKeys) {
-												scheduler.schedule(new Runnable() {
-													public void run() {
-														if (hotKeyPress && hotkeyPressTime == pressTime
-																&& configuringKeys) {
-															System.out.println(
-																	"Hotkey held for 2 seconds during configuration. Cancelling...");
-															configCancelled = true;
-															configuringKeys = false;
-															menuWasShown = true;
-														}
-													}
-												}, 2000, java.util.concurrent.TimeUnit.MILLISECONDS);
-											}
-										}
-										continue keyReadLoop;
-									}
 
 									if (code == 0x1B || code == -1 || code == 0x4000004a) {
 										Mobile.destroy();

@@ -346,7 +346,6 @@ std::vector<std::string> c_sessionNames;
 bool hotkey_pressed = false;
 Uint32 hotkey_press_time = 0;
 bool hotkey_triggered_menu = false;
-bool hotkey_suppressed_keys[256] = {}; // Track keys suppressed while hotkey was held
 
 // --- Original settings storage ---
 int orig_rotation = 0;
@@ -746,12 +745,10 @@ void startStreaming()
 	//从输入流里读取到frame
 	while (capturing)
 	{
+
 		// Check hotkey hold duration
 		if (hotkey_pressed && !hotkey_triggered_menu) {
 			if (SDL_GetTicks() - hotkey_press_time >= 1000) {
-				// Cancel the key-down we already sent, then open menu
-				sendKey(SDLK_e, false);
-				fflush(stderr);
 				if (menu_active) {
 					cancel_and_close_menu();
 				} else {
@@ -975,19 +972,7 @@ void *startCapturing(void *args)
 					fflush(stdout);
 					// --- Intercept/Handle SELECT (Hotkey) and Menu Mode (Joystick) ---
 					if (key != M_select && event.type == SDL_JOYBUTTONDOWN) {
-						if (hotkey_pressed) {
-							// Another button pressed while SELECT held: suppress it (don't send to Java)
-							if (key < 256) hotkey_suppressed_keys[key] = true;
-							hotkey_pressed = false;
-							break; // Intercept: don't forward to Java
-						}
-					}
-					// Suppress the release of a button that was eaten by hotkey combo
-					if (key != M_select && event.type == SDL_JOYBUTTONUP) {
-						if (key < 256 && hotkey_suppressed_keys[key]) {
-							hotkey_suppressed_keys[key] = false;
-							break; // Intercept: don't forward release to Java
-						}
+						hotkey_pressed = false;
 					}
 
 					if (key == M_select) {
@@ -999,23 +984,13 @@ void *startCapturing(void *args)
 								hotkey_pressed = true;
 								hotkey_press_time = SDL_GetTicks();
 								hotkey_triggered_menu = false;
-								// Send key-down immediately so games can detect held state
-								sendKey(SDLK_e, true);
-								fflush(stderr);
 							}
 						} else if (event.type == SDL_JOYBUTTONUP) {
 							mod = 0;
 							if (hotkey_pressed) {
 								hotkey_pressed = false;
-								if (!hotkey_triggered_menu) {
-									// Quick tap: send key-up to complete the press cycle
-									sendKey(SDLK_e, false);
-									fflush(stderr);
-								}
-								// If menu was triggered: key-up was already sent before opening menu
 							}
 						}
-						break; // Intercept
 					}
 
 					if (menu_active) {
