@@ -118,9 +118,9 @@ public class Anbu {
 	private volatile boolean configCancelled = false;
 	private int currentKeyIndex = 0;
 	private final String[] keyNames = {
-			"Up", "Down", "Left", "Right",
+			"Up", "Down", "Left", "Right", "OK",
 			"Num1", "Num3", "Num7", "Num9", "Num0",
-			"KeyFire", "KeyL", "KeyR", "KeyPound", "KeyStar" };
+			"SoftL", "SoftR", "KeyStar", "KeyPound" };
 	private final int[] configuredKeys = new int[keyNames.length];
 	private int lastPressedCode = 0;
 	private int scaleQuality = 0;
@@ -579,11 +579,11 @@ public class Anbu {
 		keyMap.put("Num1", 100);
 		keyMap.put("Num9", 8);
 		keyMap.put("Num3", 117);
-		keyMap.put("KeyL", 9);
-		keyMap.put("KeyR", 55);
+		keyMap.put("SoftL", 9);
+		keyMap.put("SoftR", 55);
 		keyMap.put("KeyPound", 101);
 		keyMap.put("KeyStar", 51);
-		keyMap.put("KeyFire", 13);
+		keyMap.put("OK", 13);
 		keyMap.put("Num0", 49);
 	}
 
@@ -1629,109 +1629,18 @@ public class Anbu {
 			System.out.println("Mã phím:" + keycode);
 		}
 
-		if (useFlag == 1) {
-			switch (keycode) {
-				case 0x40000052:
-					return Mobile.NOKIA_UP;
-				case 0x40000051:
-					return Mobile.NOKIA_DOWN;
-				case 0x40000050:
-					return Mobile.NOKIA_LEFT;
-				case 0x4000004F:
-					return Mobile.NOKIA_RIGHT;
-				case 0x0D:
-					return Mobile.NOKIA_SOFT3;
-				case 0x6F:
-					return Mobile.NOKIA_SOFT3;// Dành riêng cho phím OK của joystick phải (L3)
-
-			}
-		}
-
-		else if (useFlag == 2) {
-			switch (keycode) {
-				case 0x40000052:
-					return Mobile.NOKIA_UP;
-				case 0x40000051:
-					return Mobile.NOKIA_DOWN;
-				case 0x40000050:
-					return Mobile.NOKIA_LEFT;
-				case 0x4000004F:
-					return Mobile.NOKIA_RIGHT;
-				case 0x0D:
-					return Mobile.NOKIA_SOFT3;
-				case 0x6F:
-					return Mobile.NOKIA_SOFT3;
-
-				case 0x30:
-					return 109;// m=0
-				case 0x31:
-					return 114;// r=1
-				case 0x33:
-					return 121;// y=3
-				case 0x37:
-					return 118;// v=7
-				case 0x39:
-					return 110;// n=9
-				case 0x65:
-					return 117;// * u
-				case 0x72:
-					return 106;// # j
-			}
-		}
-
-		else if (useFlag == 3) {
-			switch (keycode) {
-				case 0x40000052:
-					return Mobile.SIEMENS_UP;
-				case 0x40000051:
-					return Mobile.SIEMENS_DOWN;
-				case 0x40000050:
-					return Mobile.SIEMENS_LEFT;
-				case 0x4000004F:
-					return Mobile.SIEMENS_RIGHT;
-				case 0x71:
-					return Mobile.SIEMENS_SOFT1;
-				case 0x77:
-					return Mobile.SIEMENS_SOFT2;
-				case 0x0D:
-					return Mobile.SIEMENS_FIRE;
-				case 0x6F:
-					return Mobile.SIEMENS_FIRE;
-			}
-		}
-
-		else if (useFlag == 4) {
-			switch (keycode) {
-				case 0x40000052:
-					return Mobile.MOTOROLA_UP;
-				case 0x40000051:
-					return Mobile.MOTOROLA_DOWN;
-				case 0x40000050:
-					return Mobile.MOTOROLA_LEFT;
-				case 0x4000004F:
-					return Mobile.MOTOROLA_RIGHT;
-				case 0x71:
-					return Mobile.MOTOROLA_SOFT1;
-				case 0x77:
-					return Mobile.MOTOROLA_SOFT2;
-				case 0x0D:
-					return Mobile.MOTOROLA_FIRE;
-				case 0x6F:
-					return Mobile.MOTOROLA_FIRE;
-			}
-		}
 		if (keycode == keyMap.get("Up")) {
-			return Mobile.KEY_NUM2;
+			return Mobile.NOKIA_UP;
 		}
 		if (keycode == keyMap.get("Down")) {
-			return Mobile.KEY_NUM8;
+			return Mobile.NOKIA_DOWN;
 		}
 		if (keycode == keyMap.get("Left")) {
-			return Mobile.KEY_NUM4;
+			return Mobile.NOKIA_LEFT;
 		}
 
 		if (keycode == keyMap.get("Right")) {
-			return Mobile.KEY_NUM6;
+			return Mobile.NOKIA_RIGHT;
 		}
 
 		else if (keycode == keyMap.get("Num1")) {
@@ -1742,166 +1651,18 @@ public class Anbu {
 			return Mobile.KEY_NUM7;
 		} else if (keycode == keyMap.get("Num9")) {
 			return Mobile.KEY_NUM9;
-		} else if (keycode == keyMap.get("KeyL")) {
+		} else if (keycode == keyMap.get("SoftL")) {
 			return Mobile.NOKIA_SOFT1;
-		} else if (keycode == keyMap.get("KeyR"))
+		} else if (keycode == keyMap.get("SoftR"))
 			return Mobile.NOKIA_SOFT2;
 		else if (keycode == keyMap.get("KeyPound"))
 			return Mobile.KEY_POUND;
 		else if (keycode == keyMap.get("KeyStar")) {
 			return Mobile.KEY_STAR;
-		} else if (keycode == keyMap.get("KeyFire"))
+		} else if (keycode == keyMap.get("OK"))
 			return Mobile.NOKIA_SOFT3;
 		else if (keycode == keyMap.get("Num0")) {
 			return Mobile.KEY_NUM0;
-		}
-
-		// keycode là mã bàn phím tương ứng của SDL
-		switch (keycode) {
-			case 0x30:
-				return Mobile.KEY_NUM0;
-			case 0x31:
-				return Mobile.KEY_NUM1;
-			case 0x32:
-				return Mobile.KEY_NUM2;
-			case 0x33:
-				return Mobile.KEY_NUM3;
-			case 0x34:
-				return Mobile.KEY_NUM4;
-			case 0x35:
-				return Mobile.KEY_NUM5;
-			case 0x36:
-				return Mobile.KEY_NUM6;
-			case 0x37:
-				return Mobile.KEY_NUM7;
-			case 0x38:
-				return Mobile.KEY_NUM8;
-			case 0x39:
-				return 0;
-			case 0x2A:
-				return Mobile.KEY_STAR;// *
-			case 0x23:
-				return Mobile.KEY_POUND;// #
-
-			case 0x40000052:
-				return Mobile.KEY_NUM2;
-			case 0x40000051:
-				return Mobile.KEY_NUM8;
-			case 0x40000050:
-				return Mobile.KEY_NUM4;
-			case 0x4000004F:
-				return Mobile.KEY_NUM6;
-
-			case 0x0D:
-				return Mobile.KEY_NUM5;
-			case 0x6F:
-				return Mobile.KEY_NUM5;
-
-			case 0x71:
-				return Mobile.NOKIA_SOFT1; // SDLK_q
-			case 0x77:
-				return Mobile.NOKIA_SOFT2; // SDLK_w
-			case 0x65:
-				return Mobile.KEY_STAR; // SDLK_e
-			case 0x72:
-				return Mobile.KEY_POUND; //// SDLK_r
-
-			case 0x64:
-				if (isPressed) {
-					if (soundLevel > 20)
-						soundLevel -= 20;
-					else
-						soundLevel = 0;
-					// System.out.println("Âm lượng:"+soundLevel);
-					// Audio.setVol(soundLevel);
-					config.settings.put("sound", String.valueOf(soundLevel));
-					config.saveConfig();
-				}
-				break;
-			case 0x75:
-				if (isPressed) {
-					if (soundLevel < 80)
-						soundLevel += 20;
-					else
-						soundLevel = 100;
-					// Audio.setVol(soundLevel);
-					config.settings.put("sound", String.valueOf(soundLevel));
-					config.saveConfig();
-					// System.out.println("Âm lượng:"+soundLevel);
-				}
-				break;
-
-			// Inverted Num Pad — Bàn phím số nhỏ
-			case 0x40000059:
-				return Mobile.KEY_NUM7; // SDLK_KP_1
-			case 0x4000005A:
-				return Mobile.KEY_NUM8; // SDLK_KP_2
-			case 0x4000005B:
-				return Mobile.KEY_NUM9; // SDLK_KP_3
-			case 0x4000005C:
-				return Mobile.KEY_NUM4; // SDLK_KP_4
-			case 0x4000005D:
-				return Mobile.KEY_NUM5; // SDLK_KP_5
-			case 0x4000005E:
-				return Mobile.KEY_NUM6; // SDLK_KP_6
-			case 0x4000005F:
-				return Mobile.KEY_NUM1; // SDLK_KP_7
-			case 0x40000060:
-				return Mobile.KEY_NUM2; // SDLK_KP_8
-			case 0x40000061:
-				return Mobile.KEY_NUM3; // SDLK_KP_9
-			case 0x40000062:
-				return Mobile.KEY_NUM0; // SDLK_KP_0
-
-			case 0x63:// c
-				// Chuyển chế độ phím
-				if (isPressed) {
-					useFlag = (useFlag + 1) % 5;
-					if (useFlag == 0) {
-						config.settings.put("phone", "p");
-					} else if (useFlag == 1) {
-						config.settings.put("phone", "n");
-					} else if (useFlag == 2) {
-						config.settings.put("phone", "e");
-					} else if (useFlag == 3) {
-						config.settings.put("phone", "s");
-					} else if (useFlag == 4) {
-						config.settings.put("phone", "m");
-					}
-					showfps = 0;
-					config.saveConfig();
-				}
-				break;
-
-			// F4 - Quit
-			case -1:
-				// au.stop();
-				Mobile.destroy();
-				sdl.stop();
-				SdlMixerManager.shutdown();
-
-				System.exit(0);
-				break;
-
-			// ESC - Quit
-			case 0x1B:
-				// au.stop();
-				Mobile.destroy();
-				sdl.stop();
-				SdlMixerManager.shutdown();
-
-				System.exit(0);
-				break;
-
-			// HOME - Quit
-			case 0x4000004a:
-				// au.stop();
-				Mobile.destroy();
-				sdl.stop();
-				SdlMixerManager.shutdown();
-
-				System.exit(0);
-				break;
 		}
 		return 0;
 	}
