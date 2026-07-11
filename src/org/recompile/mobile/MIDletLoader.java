@@ -312,8 +312,7 @@ public class MIDletLoader extends URLClassLoader {
 		if (className == null) {
 			System.out.println("Problem Constructing " + name + " class: null");
 			System.out.println("Reason: MIDlet-1 not found or manifest could not be read");
-			System.exit(0);
-			return;
+			throw new RuntimeException("MIDlet-1 not found or manifest could not be read");
 		}
 
 		try {
@@ -326,12 +325,11 @@ public class MIDletLoader extends URLClassLoader {
 			System.out.println("[MIDletLoader] properties being initialized in MIDlet: " + properties);
 			MIDlet.initAppProperties(properties);
 			mainInst = (MIDlet) constructor.newInstance();
-		} catch (Exception e) {
+		} catch (Throwable e) {
 			System.out.println("Problem Constructing " + name + " class: " + className);
 			System.out.println("Reason: " + e.getMessage());
 			e.printStackTrace();
-			System.exit(0);
-			return;
+			throw new RuntimeException("Problem Constructing " + name + " class: " + className, e);
 		}
 
 		try {
@@ -353,18 +351,16 @@ public class MIDletLoader extends URLClassLoader {
 			} catch (Exception f) {
 				System.out.println("Can't Find startApp Method");
 				f.printStackTrace();
-				System.exit(0);
-				return;
+				throw new RuntimeException("Can't Find startApp Method", f);
 			}
 		}
 
 		try {
 			System.out.println("MIDlet start");
 			start.invoke(mainInst);
-
 		} catch (Exception e) {
 			e.printStackTrace();
-			System.exit(0);
+			throw new RuntimeException("Error starting MIDlet", e);
 		}
 	}
 

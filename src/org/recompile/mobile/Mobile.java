@@ -246,7 +246,9 @@ public class Mobile {
 		public final MIDletLoader loader;
 		public final java.util.HashMap<String, String> properties;
 
-		public GameSession(String jarPath, String appName, MobilePlatform platform, javax.microedition.lcdui.Display display, MIDletLoader loader, java.util.HashMap<String, String> properties) {
+		public GameSession(String jarPath, String appName, MobilePlatform platform,
+				javax.microedition.lcdui.Display display, MIDletLoader loader,
+				java.util.HashMap<String, String> properties) {
 			this.jarPath = jarPath;
 			this.appName = appName;
 			this.platform = platform;
@@ -265,23 +267,27 @@ public class Mobile {
 			java.io.PrintWriter pw = new java.io.PrintWriter(new java.io.FileWriter(file));
 			pw.println(activeSessionIndex);
 			pw.println(sessions.size());
-			
+
 			StringBuilder sb = new StringBuilder();
 			for (int i = 0; i < sessions.size(); i++) {
-				if (i > 0) sb.append("|");
+				if (i > 0)
+					sb.append("|");
 				sb.append(sessions.get(i).appName);
 			}
 			pw.println(sb.toString());
 			pw.close();
-			System.out.println("[SessionManager] Saved state to freej2me_state.txt. Active=" + activeSessionIndex + ", Count=" + sessions.size());
+			System.out.println("[SessionManager] Saved state to freej2me_state.txt. Active=" + activeSessionIndex
+					+ ", Count=" + sessions.size());
 		} catch (Exception e) {
 			e.printStackTrace();
 		}
 	}
 
 	public static void saveCurrentSession(String jarPath) {
-		if (platform == null) return;
-		if (jarPath == null) jarPath = "";
+		if (platform == null)
+			return;
+		if (jarPath == null)
+			jarPath = "";
 
 		// Extract appName
 		String appName = "";
@@ -298,7 +304,8 @@ public class Mobile {
 		// Check if jarPath is already registered
 		for (int i = 0; i < sessions.size(); i++) {
 			if (sessions.get(i).jarPath.equals(jarPath)) {
-				sessions.set(i, new GameSession(jarPath, appName, platform, display, platform.loader, javax.microedition.midlet.MIDlet.properties));
+				sessions.set(i, new GameSession(jarPath, appName, platform, display, platform.loader,
+						javax.microedition.midlet.MIDlet.properties));
 				activeSessionIndex = i;
 				System.out.println("[SessionManager] Updated session at index " + i + " for JAR: " + appName);
 				saveStateFile();
@@ -307,10 +314,12 @@ public class Mobile {
 		}
 
 		// Create a new session
-		GameSession newSession = new GameSession(jarPath, appName, platform, display, platform.loader, javax.microedition.midlet.MIDlet.properties);
+		GameSession newSession = new GameSession(jarPath, appName, platform, display, platform.loader,
+				javax.microedition.midlet.MIDlet.properties);
 		sessions.add(newSession);
 		activeSessionIndex = sessions.size() - 1;
-		System.out.println("[SessionManager] Registered new session at index " + activeSessionIndex + " for JAR: " + appName);
+		System.out.println(
+				"[SessionManager] Registered new session at index " + activeSessionIndex + " for JAR: " + appName);
 		saveStateFile();
 	}
 
@@ -323,8 +332,8 @@ public class Mobile {
 		if (activeSessionIndex >= 0 && activeSessionIndex < sessions.size()) {
 			GameSession current = sessions.get(activeSessionIndex);
 			sessions.set(activeSessionIndex, new GameSession(
-				current.jarPath, current.appName, platform, display, platform.loader, javax.microedition.midlet.MIDlet.properties
-			));
+					current.jarPath, current.appName, platform, display, platform.loader,
+					javax.microedition.midlet.MIDlet.properties));
 			if (platform != null) {
 				platform.clearKeyStates();
 				if (runInBackground) {
@@ -357,7 +366,7 @@ public class Mobile {
 					platform.loader.mainInst._invokeStartApp();
 				}
 			}
-			
+
 			// Refresh screen drawing
 			if (display != null && display.getCurrent() != null) {
 				display.setCurrent(display.getCurrent());
@@ -369,13 +378,14 @@ public class Mobile {
 	}
 
 	public static void loadAndSwitchToJar(final String jarPath) {
+
 		try {
 			// Save current active session first
 			if (activeSessionIndex >= 0 && activeSessionIndex < sessions.size()) {
 				GameSession current = sessions.get(activeSessionIndex);
 				sessions.set(activeSessionIndex, new GameSession(
-					current.jarPath, current.appName, platform, display, platform.loader, javax.microedition.midlet.MIDlet.properties
-				));
+						current.jarPath, current.appName, platform, display, platform.loader,
+						javax.microedition.midlet.MIDlet.properties));
 				if (platform != null) {
 					platform.clearKeyStates();
 					if (runInBackground) {
@@ -391,26 +401,43 @@ public class Mobile {
 			// Create a new platform for the new game
 			int width = platform != null ? platform.lcdWidth : 240;
 			int height = platform != null ? platform.lcdHeight : 320;
-			
+
 			MobilePlatform newPlatform = new MobilePlatform(width, height);
 			newPlatform.setPainter(platform.painter);
-			
+
 			// Set the platform as active so the new JAR can load and set its Display
 			Mobile.setPlatform(newPlatform);
-			
+
 			// Load the JAR
 			if (newPlatform.loadJar(jarPath)) {
 				// Run the JAR
-				newPlatform.runJar();
+				if (!newPlatform.runJar()) {
+					org.recompile.freej2me.Anbu.OverlayText.show("Can't run this game!");
+					if (activeSessionIndex >= 0) {
+						switchToSession(activeSessionIndex);
+					}
+				} else {
+					org.recompile.freej2me.Anbu.OverlayText.show("Runing");
+				}
 			} else {
 				System.out.println("[SessionManager] Failed to load JAR: " + jarPath);
+				org.recompile.freej2me.Anbu.OverlayText.show("Can't run this game!");
 				// Revert to old active session
 				if (activeSessionIndex >= 0) {
 					switchToSession(activeSessionIndex);
 				}
 			}
-		} catch (Exception e) {
+
+		} catch (Throwable e) {
+			org.recompile.freej2me.Anbu.OverlayText.show("Can't run this game!");
 			e.printStackTrace();
+			if (activeSessionIndex >= 0) {
+				try {
+					switchToSession(activeSessionIndex);
+				} catch (Throwable ex) {
+					ex.printStackTrace();
+				}
+			}
 		}
 	}
 }

@@ -90,6 +90,7 @@ public class Anbu {
 		private static final Timer timer = new Timer();
 
 		public static void show(String text) {
+			System.out.println("[OverlayText] Show: " + text);
 			overlayText = text;
 			if (timerTask != null)
 				timerTask.cancel();
@@ -266,6 +267,11 @@ public class Anbu {
 		Mobile.getPlatform().rootPath = "/storage/roms/j2me/";
 
 		soundLevel = Integer.parseInt(args[3]);
+		// clear saveStateFile
+		java.io.File file = new java.io.File("freej2me_state.txt");
+		if (file.exists()) {
+			file.delete();
+		}
 		// Audio.setVol(soundLevel);
 
 		config = new SDLConfig();
@@ -529,7 +535,10 @@ public class Anbu {
 			// render();
 
 			// Run jar
-			Mobile.getPlatform().runJar();
+			if (!Mobile.getPlatform().runJar()) {
+				System.out.println("Failed to run jar...");
+				System.exit(0);
+			}
 		} else {
 			System.out.println("Couldn't load jar...");
 			System.exit(0);

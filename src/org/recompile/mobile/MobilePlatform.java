@@ -389,12 +389,14 @@ public class MobilePlatform {
 
 	}
 
-	public void runJar() {
+	public boolean runJar() {
 		try {
 			loader.start();
-		} catch (Exception e) {
+			return true;
+		} catch (Throwable e) {
 			System.out.println("Error Running Jar");
 			e.printStackTrace();
+			return false;
 		}
 	}
 
