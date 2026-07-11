@@ -107,13 +107,6 @@ public class Anbu {
 
 	private volatile boolean popupShowing = false;
 	private volatile boolean guideShowing = false;
-	private int menuSelectedIndex = 0;
-	private int tempScreenRotation = 0;
-	private float tempSpeedMultiplier = 1.0f;
-	private int tempScaleQuality = 0;
-	private boolean tempShowKey = false;
-	private boolean tempRunInBackground = false;
-	private int tempSessionIndex = 0;
 	private long hotkeyPressTime = 0;
 	private volatile boolean configuringKeys = false;
 	private volatile boolean configCancelled = false;
@@ -130,7 +123,6 @@ public class Anbu {
 	private int fps = 16;
 	private int showfps = 0;
 	private int showFpsPosition = 0;
-	private int tempShowFpsPosition = 0;
 	private long lastFpsMeasureTime = 0;
 	private int fpsCount = 0;
 	private int currentFps = 0;
@@ -770,249 +762,6 @@ public class Anbu {
 				|| keycode == 13;
 	}
 
-	private void showHotkeyGuide() {
-		if (configuringKeys || popupShowing) {
-			return;
-		}
-		tempScreenRotation = screenRotation;
-		tempSpeedMultiplier = speedMultiplier;
-		tempScaleQuality = scaleQuality;
-		tempShowKey = showKey;
-		tempShowFpsPosition = showFpsPosition;
-		tempRunInBackground = org.recompile.mobile.Mobile.runInBackground;
-		tempSessionIndex = org.recompile.mobile.Mobile.activeSessionIndex;
-
-		guideShowing = true;
-		menuWasShown = true;
-		org.recompile.mobile.Mobile.systemMenuOpen = true;
-		System.out.println("guideShowing " + guideShowing);
-		if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-			if (!org.recompile.mobile.Mobile.runInBackground) {
-				Mobile.getPlatform().loader.pause();
-			} else {
-				Mobile.getPlatform().pauseAudio();
-				Mobile.getPlatform().clearKeyStates();
-			}
-		}
-		try {
-			while (guideShowing) {
-				if (configuringKeys || popupShowing) {
-					guideShowing = false;
-					break;
-				}
-				drawHotkeyGuideScreen();
-				try {
-					Thread.sleep(100);
-				} catch (InterruptedException e) {
-				}
-			}
-		} finally {
-			guideShowing = false;
-			org.recompile.mobile.Mobile.systemMenuOpen = false;
-			System.out.println("guideShowing " + guideShowing);
-			if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-				if (!org.recompile.mobile.Mobile.runInBackground) {
-					Mobile.getPlatform().loader.resume();
-				} else {
-					Mobile.getPlatform().resumeAudio();
-				}
-			}
-		}
-	}
-
-	private void drawHotkeyGuideScreen() {
-		try {
-			BufferedImage img = new BufferedImage(lcdWidth, lcdHeight, BufferedImage.TYPE_INT_RGB);
-			java.awt.Graphics2D g = img.createGraphics();
-
-			// Premium dark theme background
-			g.setColor(new java.awt.Color(20, 24, 35));
-			g.fillRect(0, 0, lcdWidth, lcdHeight);
-
-			// Draw a nice rounded box/border for the table
-			int padding = (int) (lcdWidth * 0.05);
-			g.setColor(new java.awt.Color(35, 45, 65));
-			g.fillRoundRect(padding, padding, lcdWidth - 2 * padding, lcdHeight - 2 * padding, 15, 15);
-			g.setColor(new java.awt.Color(60, 80, 110));
-			g.setStroke(new java.awt.BasicStroke(2));
-			g.drawRoundRect(padding, padding, lcdWidth - 2 * padding, lcdHeight - 2 * padding, 15, 15);
-
-			// Title
-			g.setColor(new java.awt.Color(255, 215, 0)); // Gold
-			java.awt.Font titleFont = getFont().deriveFont(java.awt.Font.BOLD, 12);
-			g.setFont(titleFont);
-			String title = "CẤU HÌNH HỆ THỐNG";
-			java.awt.FontMetrics fm = g.getFontMetrics();
-			int titleX = (lcdWidth - fm.stringWidth(title)) / 2;
-			int titleY = padding + (int) (lcdHeight * 0.08);
-			g.drawString(title, titleX, titleY);
-
-			// Subtitle
-			g.setColor(java.awt.Color.LIGHT_GRAY);
-			java.awt.Font subtitleFont = getFont().deriveFont(java.awt.Font.PLAIN, 8);
-			g.setFont(subtitleFont);
-			String subtitle = "Up/Down: Chọn | Left/Right: Thay đổi";
-			fm = g.getFontMetrics();
-			int subX = (lcdWidth - fm.stringWidth(subtitle)) / 2;
-			int subY = titleY + (int) (lcdHeight * 0.055);
-			g.drawString(subtitle, subX, subY);
-
-			// Instructions / Keys guide
-			g.setColor(java.awt.Color.WHITE);
-			java.awt.Font textFont = getFont().deriveFont(java.awt.Font.PLAIN, 10);
-			g.setFont(textFont);
-			fm = g.getFontMetrics();
-
-			// Define hotkey items
-			String rotationVal = (tempScreenRotation * 90) + "°";
-			String speedVal = "x" + tempSpeedMultiplier;
-			String qualityVal = tempScaleQuality == 1 ? "Bật" : "Tắt";
-			String showKeyVal = tempShowKey ? "Bật" : "Tắt";
-			String showFpsVal = "Tắt";
-			if (tempShowFpsPosition >= 1)
-				showFpsVal = "Vị trí " + String.valueOf(tempShowFpsPosition);
-			String runInBgVal = tempRunInBackground ? "Bật" : "Tắt";
-
-			String activeGameVal = "Không có game khác";
-			if (org.recompile.mobile.Mobile.sessions.size() > 1) {
-				if (tempSessionIndex >= 0 && tempSessionIndex < org.recompile.mobile.Mobile.sessions.size()) {
-					activeGameVal = org.recompile.mobile.Mobile.sessions.get(tempSessionIndex).appName;
-				}
-			}
-
-			String[][] items = {
-					{ "Xoay màn hình", rotationVal },
-					{ "Tốc độ game", speedVal },
-					{ "Mượt hình ảnh", qualityVal },
-					{ "Hiển thị mã phím", showKeyVal },
-					{ "Hiển thị FPS", showFpsVal },
-					{ "Chạy dưới nền", runInBgVal },
-					{ "Chuyển game", activeGameVal },
-					{ "Cấu hình lại phím", "[Nhấn Start]" }
-			};
-
-			int startY = subY + (int) (lcdHeight * 0.04);
-			int rowHeight = (int) (lcdHeight * 0.068);
-			int col1X = padding + (int) (lcdWidth * 0.08);
-			int col2X = padding + (int) (lcdWidth * 0.52);
-
-			for (int i = 0; i < items.length; i++) {
-				int y = startY + i * rowHeight;
-
-				// Draw selection background bar for the selected item
-				if (i == menuSelectedIndex) {
-					g.setColor(new java.awt.Color(55, 80, 120));
-					g.fillRoundRect(padding + 5, y, lcdWidth - 2 * padding - 10, rowHeight, 8, 8);
-					g.setColor(new java.awt.Color(0, 220, 255)); // Cyan border for selection
-					g.setStroke(new java.awt.BasicStroke(1));
-					g.drawRoundRect(padding + 5, y, lcdWidth - 2 * padding - 10, rowHeight, 8, 8);
-				} else if (i % 2 == 0) {
-					// Draw row background for alternating rows
-					g.setColor(new java.awt.Color(40, 50, 72));
-					g.fillRect(padding + 5, y, lcdWidth - 2 * padding - 10, rowHeight);
-				}
-
-				// Text color: Selected item gets yellow/gold, others white/light gray
-				if (i == menuSelectedIndex) {
-					g.setColor(new java.awt.Color(255, 215, 0)); // Gold
-					g.setFont(getFont().deriveFont(java.awt.Font.BOLD, 10));
-				} else {
-					g.setColor(java.awt.Color.WHITE);
-					g.setFont(textFont);
-				}
-
-				// Draw Key name
-				g.drawString(items[i][0], col1X, y + (rowHeight / 2) + (fm.getAscent() / 2) - 2);
-
-				// Draw Value
-				String valText = items[i][1];
-				if (i == menuSelectedIndex && i < 7) {
-					valText = "< " + valText + " >";
-				}
-
-				if (i == menuSelectedIndex) {
-					g.setColor(new java.awt.Color(0, 220, 255)); // Cyan for selected value
-				} else {
-					g.setColor(java.awt.Color.LIGHT_GRAY);
-				}
-				g.drawString(valText, col2X, y + (rowHeight / 2) + (fm.getAscent() / 2) - 2);
-			}
-
-			// Footer instruction
-			g.setColor(java.awt.Color.LIGHT_GRAY);
-			java.awt.Font footerFont = getFont().deriveFont(java.awt.Font.PLAIN, 8);
-			g.setFont(footerFont);
-			fm = g.getFontMetrics();
-			String footer = "Select: Thoát | Start: Xác nhận";
-			int footerX = (lcdWidth - fm.stringWidth(footer)) / 2;
-			int footerY = lcdHeight - padding - (int) (lcdHeight * 0.04);
-			g.drawString(footer, footerX, footerY);
-
-			g.dispose();
-
-			// Convert BufferedImage to RGB565 byte array and send to SDL
-			int[] data = new int[lcdWidth * lcdHeight];
-			img.getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
-
-			byte[] frame = new byte[lcdWidth * lcdHeight * 2];
-			int W = lcdWidth;
-			int H = lcdHeight;
-			if (screenRotation == 0) {
-				for (int i = 0; i < data.length; i++) {
-					byte R = (byte) (data[i] >> 16);
-					byte G = (byte) (data[i] >> 8);
-					byte B = (byte) (data[i]);
-
-					R = (byte) (R >> 3);
-					G = (byte) (G >> 2);
-					B = (byte) (B >> 3);
-					short tmp = (short) (R << 11 & 0xF800
-							| G << 5 & 0x07E0
-							| B & 0x001f);
-
-					frame[2 * i] = (byte) (tmp & 0x00FF);
-					frame[2 * i + 1] = (byte) ((tmp >> 8) & 0x00FF);
-				}
-			} else {
-				for (int y = 0; y < H; y++) {
-					for (int x = 0; x < W; x++) {
-						int rgb = data[y * W + x];
-						byte R = (byte) (rgb >> 16);
-						byte G = (byte) (rgb >> 8);
-						byte B = (byte) (rgb);
-
-						R = (byte) (R >> 3);
-						G = (byte) (G >> 2);
-						B = (byte) (B >> 3);
-						short tmp = (short) (R << 11 & 0xF800
-								| G << 5 & 0x07E0
-								| B & 0x001f);
-
-						int dest_idx;
-						if (screenRotation == 1) {
-							dest_idx = x * H + (H - 1 - y);
-						} else if (screenRotation == 2) {
-							dest_idx = (H - 1 - y) * W + (W - 1 - x);
-						} else { // 3
-							dest_idx = (W - 1 - x) * H + y;
-						}
-
-						frame[2 * dest_idx] = (byte) (tmp & 0x00FF);
-						frame[2 * dest_idx + 1] = (byte) ((tmp >> 8) & 0x00FF);
-					}
-				}
-			}
-
-			if (sdl.frame != null) {
-				sdl.frame.write(frame);
-				sdl.frame.flush();
-			}
-		} catch (Throwable t) {
-			System.err.println("Exception in drawHotkeyGuideScreen: " + t.getMessage());
-			t.printStackTrace();
-		}
-	}
-
 	private void handleConfigKey(int code) {
 		if (currentKeyIndex < keyNames.length) {
 			configuredKeys[currentKeyIndex] = code;
@@ -1166,13 +915,7 @@ public class Anbu {
 			stop();
 			start();
 			restarting = false;
-		}
-
-		public void setQuality(int quality) {
-			config.settings.put("scaleQuality", String.valueOf(quality));
-			config.saveConfig();
-			scaleQuality = quality;
-			restart();
+			forceRepaint();
 		}
 
 		private class SDLKeyTimerTask extends TimerTask {
@@ -1227,47 +970,6 @@ public class Anbu {
 									}
 
 									if (guideShowing) {
-										if (justPressed) {
-											int up = 0x40000052, down = 0x40000051, left = 0x40000050,
-													right = 0x4000004F;
-
-											int visualUp = up;
-											int visualDown = down;
-											int visualLeft = left;
-											int visualRight = right;
-
-											if (screenRotation == 1) {
-												visualUp = right;
-												visualDown = left;
-												visualLeft = up;
-												visualRight = down;
-											} else if (screenRotation == 2) {
-												visualUp = down;
-												visualDown = up;
-												visualLeft = right;
-												visualRight = left;
-											} else if (screenRotation == 3) {
-												visualUp = left;
-												visualDown = right;
-												visualLeft = down;
-												visualRight = up;
-
-											}
-
-											if (code == visualUp) {
-												menuSelectedIndex = (menuSelectedIndex - 1 + 8) % 8;
-											} else if (code == visualDown) {
-												menuSelectedIndex = (menuSelectedIndex + 1) % 8;
-											} else if (code == visualLeft) {
-												handleMenuChange(false);
-											} else if (code == visualRight) {
-												handleMenuChange(true);
-											} else if (code == 55) { // Start key
-												handleMenuConfirm();
-											} else if (code == 9) { // Select key
-												guideShowing = false;
-											}
-										}
 										return;
 									}
 									if (configuringKeys) {
@@ -1361,11 +1063,6 @@ public class Anbu {
 	public static Boolean showKey = false;
 	public static int screenRotation = 0;
 
-	private static final float[] SPEED_STEPS = {
-			0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.2f, 1.5f, 2.0f, 3.0f, 5.0f, 7.0f, 10.0f,
-			15.0f, 20.0f
-	};
-
 	public void onSessionSwitched() {
 		guideShowing = false;
 		lcdWidth = org.recompile.mobile.Mobile.getPlatform().lcdWidth;
@@ -1379,11 +1076,25 @@ public class Anbu {
 		configuringKeys = false;
 	}
 
+	public static void forceRepaint() {
+		// if (Mobile.getPlatform() != null && Mobile.getPlatform().painter != null) {
+		// Mobile.getPlatform().painter.run();
+		// }
+		if (javax.microedition.lcdui.Display.display != null
+				&& javax.microedition.lcdui.Display.display.getCurrent() != null) {
+			javax.microedition.lcdui.Displayable current = javax.microedition.lcdui.Display.display.getCurrent();
+			if (current instanceof javax.microedition.lcdui.Canvas) {
+				((javax.microedition.lcdui.Canvas) current).repaint();
+			}
+		}
+	}
+
 	private void handleSdlCommand(int cmdId, int value) {
 		System.out.println("handleSdlCommand: cmdId=" + cmdId + ", value=" + value);
 		switch (cmdId) {
 			case 0x01: // CMD_OPEN_MENU
 				guideShowing = true; // Block painter rendering loop
+				org.recompile.mobile.Mobile.systemMenuOpen = true;
 				org.recompile.mobile.SdlMixerManager.systemMute = true;
 				org.recompile.mobile.SdlMixerManager tempMute = new org.recompile.mobile.SdlMixerManager();
 				tempMute.sdlMixerSetVolume(0);
@@ -1393,10 +1104,12 @@ public class Anbu {
 
 			case 0x02: // CMD_CLOSE_MENU
 				guideShowing = false; // Resume painter rendering loop
+				org.recompile.mobile.Mobile.systemMenuOpen = false;
 				org.recompile.mobile.SdlMixerManager.systemMute = false;
 				org.recompile.mobile.SdlMixerManager tempRestore = new org.recompile.mobile.SdlMixerManager();
 				tempRestore.sdlMixerSetVolume(soundLevel);
 				tempRestore.sdlMixerSetVolumeWav(soundLevel);
+				forceRepaint();
 				break;
 
 			case 0x03: // CMD_SET_ROTATION
@@ -1445,6 +1158,7 @@ public class Anbu {
 					// sdl.restart();
 					// GetConfigKey();
 					// configuringKeys = false;
+					forceRepaint();
 				}
 				break;
 
@@ -1478,156 +1192,10 @@ public class Anbu {
 								Mobile.getPlatform().resumeAudio();
 							}
 						}
+						forceRepaint();
 					}
 				}).start();
 				break;
-		}
-	}
-
-	private void handleMenuChange(boolean right) {
-		switch (menuSelectedIndex) {
-			case 0: // Xoay màn hình
-				if (right) {
-					tempScreenRotation = (tempScreenRotation + 1) % 4;
-				} else {
-					tempScreenRotation = (tempScreenRotation + 3) % 4;
-				}
-				break;
-
-			case 1: // Tốc độ game
-				int index = 9; // Default to x1.0
-				float minDiff = Float.MAX_VALUE;
-				for (int i = 0; i < SPEED_STEPS.length; i++) {
-					float diff = Math.abs(SPEED_STEPS[i] - tempSpeedMultiplier);
-					if (diff < minDiff) {
-						minDiff = diff;
-						index = i;
-					}
-				}
-				if (right) {
-					if (index < SPEED_STEPS.length - 1) {
-						index++;
-					}
-				} else {
-					if (index > 0) {
-						index--;
-					}
-				}
-				tempSpeedMultiplier = SPEED_STEPS[index];
-				break;
-
-			case 2: // Mượt hình ảnh (scaleQuality)
-				tempScaleQuality = tempScaleQuality == 1 ? 0 : 1;
-				break;
-
-			case 3: // Hiển thị mã phím (showKey)
-				tempShowKey = !tempShowKey;
-				break;
-
-			case 4: // Hiển thị FPS
-				if (right) {
-					tempShowFpsPosition = (tempShowFpsPosition + 1) % 5;
-				} else {
-					tempShowFpsPosition = (tempShowFpsPosition + 4) % 5;
-				}
-				break;
-
-			case 5: // Chạy dưới nền
-				tempRunInBackground = !tempRunInBackground;
-				break;
-
-			case 6: // Chuyển game
-				int sessionCount = org.recompile.mobile.Mobile.sessions.size();
-				if (sessionCount > 1) {
-					if (right) {
-						tempSessionIndex = (tempSessionIndex + 1) % sessionCount;
-					} else {
-						tempSessionIndex = (tempSessionIndex - 1 + sessionCount) % sessionCount;
-					}
-				}
-				break;
-
-			case 7: // Cấu hình lại phím (Key config wizard)
-				// Left/Right does nothing
-				break;
-		}
-	}
-
-	private void handleMenuConfirm() {
-		if (menuSelectedIndex == 7) { // Cấu hình lại phím
-			guideShowing = false;
-			new Thread(new Runnable() {
-				public void run() {
-					configuringKeys = true;
-					currentKeyIndex = 0;
-					if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-						if (!org.recompile.mobile.Mobile.runInBackground) {
-							Mobile.getPlatform().loader.pause();
-						} else {
-							Mobile.getPlatform().pauseAudio();
-							Mobile.getPlatform().clearKeyStates();
-						}
-					}
-					runKeyConfigWizard();
-					if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
-						if (!org.recompile.mobile.Mobile.runInBackground) {
-							Mobile.getPlatform().loader.resume();
-						} else {
-							Mobile.getPlatform().resumeAudio();
-						}
-					}
-				}
-			}).start();
-		} else if (menuSelectedIndex == 6) { // Chuyển game
-			if (org.recompile.mobile.Mobile.sessions.size() > 1
-					&& tempSessionIndex != org.recompile.mobile.Mobile.activeSessionIndex) {
-				guideShowing = false;
-				org.recompile.mobile.Mobile.switchToSession(tempSessionIndex);
-			}
-		} else {
-			boolean needsSdlRestart = false;
-
-			if (tempScreenRotation != screenRotation) {
-				screenRotation = tempScreenRotation;
-				config.settings.put("rotation_" + lcdWidth + "x" + lcdHeight, String.valueOf(screenRotation));
-				needsSdlRestart = true;
-			}
-
-			if (tempScaleQuality != scaleQuality) {
-				scaleQuality = tempScaleQuality;
-				config.settings.put("scaleQuality", String.valueOf(scaleQuality));
-				needsSdlRestart = true;
-			}
-
-			if (tempSpeedMultiplier != speedMultiplier) {
-				speedMultiplier = tempSpeedMultiplier;
-				org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
-				config.settings.put("speedMultiplier", String.valueOf(speedMultiplier));
-			}
-
-			if (tempShowKey != showKey) {
-				showKey = tempShowKey;
-				config.settings.put("showKey", String.valueOf(showKey));
-			}
-
-			if (tempShowFpsPosition != showFpsPosition) {
-				showFpsPosition = tempShowFpsPosition;
-				config.settings.put("showFpsPosition", String.valueOf(showFpsPosition));
-			}
-
-			if (tempRunInBackground != org.recompile.mobile.Mobile.runInBackground) {
-				org.recompile.mobile.Mobile.runInBackground = tempRunInBackground;
-				config.settings.put("runInBackground", String.valueOf(org.recompile.mobile.Mobile.runInBackground));
-			}
-
-			config.saveConfig();
-
-			if (needsSdlRestart) {
-				sdl.restart();
-				GetConfigKey();
-			}
-
-			guideShowing = false;
 		}
 	}
 
