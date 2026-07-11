@@ -55,6 +55,7 @@ public class Mobile {
 	public static boolean runInBackground = false;
 	public static boolean systemMenuOpen = false;
 	public static final InheritableThreadLocal<MobilePlatform> threadPlatform = new InheritableThreadLocal<>();
+	public static final InheritableThreadLocal<Display> threadDisplay = new InheritableThreadLocal<>();
 
 	// Standard keycodes
 	public static final int KEY_NUM0 = Canvas.KEY_NUM0; // 48
@@ -109,19 +110,37 @@ public class Mobile {
 	public static final int MOTOROLA_FIRE = -20;
 
 	public static MobilePlatform getPlatform() {
+		MobilePlatform tp = threadPlatform.get();
+		if (tp != null) {
+			return tp;
+		}
+		return platform;
+	}
+
+	public static MobilePlatform getActivePlatform() {
 		return platform;
 	}
 
 	public static void setPlatform(MobilePlatform p) {
 		platform = p;
+		threadPlatform.set(p);
 	}
 
 	public static Display getDisplay() {
+		Display td = threadDisplay.get();
+		if (td != null) {
+			return td;
+		}
+		return display;
+	}
+
+	public static Display getActiveDisplay() {
 		return display;
 	}
 
 	public static void setDisplay(Display d) {
 		display = d;
+		threadDisplay.set(d);
 	}
 
 	public static void setTextField(TextField t) {
@@ -145,20 +164,20 @@ public class Mobile {
 	 */
 
 	public static InputStream getResourceAsStream(Class c, String resource) {
-		return platform.loader.getMIDletResourceAsStream(resource);
+		return getPlatform().loader.getMIDletResourceAsStream(resource);
 	}
 
 	public static byte[] getResourceAsBytes(Class c, String resource) {
-		return platform.loader.getMIDletResourceAsByteArray(resource);
+		return getPlatform().loader.getMIDletResourceAsByteArray(resource);
 	}
 
 	public static void destroy() {
-		platform.loader.destroy();
+		getPlatform().loader.destroy();
 
 	}
 
 	public static InputStream getMIDletResourceAsStream(String resource) {
-		return platform.loader.getMIDletResourceAsStream(resource);
+		return getPlatform().loader.getMIDletResourceAsStream(resource);
 	}
 
 	private static class TimeState {

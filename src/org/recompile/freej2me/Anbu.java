@@ -214,21 +214,12 @@ public class Anbu {
 			java.awt.Font tmpFont = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new File("./font.ttf"));
 
 			// Thiết lập kích thước phông chữ
-			globalFont = tmpFont.deriveFont(java.awt.Font.PLAIN, 10f); // 10f biểu thị kích thước 10
+			globalFont = tmpFont.deriveFont(java.awt.Font.PLAIN, 16f); // 10f biểu thị kích thước 10
 		} catch (Exception e) {
 			System.err.println("Tải file phông chữ thất bại, sử dụng phông mặc định: " + e.getMessage());
 			globalFont = new java.awt.Font("MiSans Normal", java.awt.Font.PLAIN, 10);
 		}
 		return globalFont;
-	}
-
-	public static int CurrentFontSize = 10;
-
-	public static void ChangeFontSize(int size) {
-		OverlayText.show("Font: " + size);
-		java.awt.Font currentFont = getFont();
-		globalFont = currentFont.deriveFont(java.awt.Font.PLAIN, (float) size);
-		CurrentFontSize = size;
 	}
 
 	public Hashtable<String, Integer> keyMap = new Hashtable<>();

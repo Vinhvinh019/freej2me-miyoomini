@@ -244,7 +244,6 @@ public abstract class Canvas extends Displayable {
 				}
 				return;
 			}
-
 			if (paintingThread != null) {
 				repaintPending = true;
 				return;
@@ -297,6 +296,21 @@ public abstract class Canvas extends Displayable {
 	}
 
 	public void serviceRepaints() {
+		if (Thread.currentThread() == Display.eventThread) {
+			return;
+		}
+		synchronized (stateLock) {
+			if (paintingThread == Thread.currentThread()) {
+				return;
+			}
+			if (repaintPending || paintingThread != null) {
+				try {
+					stateLock.wait(50);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			}
+		}
 	}
 
 	public void setFullScreenMode(boolean mode) {

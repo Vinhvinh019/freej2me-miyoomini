@@ -440,8 +440,14 @@ public class MobilePlatform {
 	public void flushGraphics(Image img, int x, int y, int width, int height) {
 		gc.flushGraphics(img, x, y, width, height);
 
-		if (this == Mobile.getPlatform()) {
+		if (this == Mobile.getActivePlatform()) {
 			painter.run();
+		} else {
+			try {
+				Thread.sleep(50);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
 		}
 
 		// System.gc();
@@ -450,8 +456,14 @@ public class MobilePlatform {
 	public void repaint(Image img, int x, int y, int width, int height) {
 		gc.flushGraphics(img, x, y, width, height);
 
-		if (this == Mobile.getPlatform()) {
+		if (this == Mobile.getActivePlatform()) {
 			painter.run();
+		} else {
+			try {
+				Thread.sleep(50);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
 		}
 
 		// System.gc();
