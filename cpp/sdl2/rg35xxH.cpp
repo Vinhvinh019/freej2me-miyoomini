@@ -141,6 +141,26 @@ void initButtonStates() {
     }  
 }  	
 
+#define VKEY_LJOY_UP     0x5001
+#define VKEY_LJOY_DOWN   0x5002
+#define VKEY_LJOY_LEFT   0x5003
+#define VKEY_LJOY_RIGHT  0x5004
+
+#define VKEY_RJOY_UP     0x5005
+#define VKEY_RJOY_DOWN   0x5006
+#define VKEY_RJOY_LEFT   0x5007
+#define VKEY_RJOY_RIGHT  0x5008
+
+bool state_ljoy_up = false;
+bool state_ljoy_down = false;
+bool state_ljoy_left = false;
+bool state_ljoy_right = false;
+
+bool state_rjoy_up = false;
+bool state_rjoy_down = false;
+bool state_rjoy_left = false;
+bool state_rjoy_right = false;
+
 uint32_t frameDeadline = 0;
 uint32_t m_timer=0;
 uint32_t j_btn=0;
@@ -342,6 +362,7 @@ int c_sessionIndex = 0;
 int c_sessionCount = 1;
 std::vector<std::string> c_sessionNames;
 
+
 // Hotkey holding variables
 bool hotkey_pressed = false;
 Uint32 hotkey_press_time = 0;
@@ -355,6 +376,7 @@ bool orig_showKey = false;
 int orig_showFpsPosition = 0;
 bool orig_runInBackground = false;
 int orig_sessionIndex = 0;
+
 
 void open_menu() {
     FILE* fp = fopen("freej2me_state.txt", "r");
@@ -394,6 +416,7 @@ void open_menu() {
     orig_showFpsPosition = c_showFpsPosition;
     orig_runInBackground = c_runInBackground;
     orig_sessionIndex = c_sessionIndex;
+
     
     c_menuSelectedIndex = 0;
     menu_active = true;
@@ -427,6 +450,7 @@ void apply_and_close_menu() {
     if (c_sessionIndex != orig_sessionIndex) {
         sendCommandToJava(0x08, c_sessionIndex);
     }
+
     
     sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
 }
@@ -441,6 +465,7 @@ void cancel_and_close_menu() {
     c_showFpsPosition = orig_showFpsPosition;
     c_runInBackground = orig_runInBackground;
     c_sessionIndex = orig_sessionIndex;
+
     
     rotate = c_rotation;
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
@@ -567,8 +592,8 @@ void draw_menu_ui(SDL_Renderer* renderer) {
     };
 
     // Draw rows
-    int start_y = 115;
-    int row_height = 36;
+    int start_y = 110;
+    int row_height = 32;
     for (int i = 0; i < 8; i++) {
         int y = start_y + i * row_height;
         if (i == c_menuSelectedIndex) {
@@ -1227,6 +1252,79 @@ void *startCapturing(void *args)
 				}
 				break;
 				
+				case SDL_JOYAXISMOTION:
+				{
+					int cmdId = 0x20 + event.jaxis.axis;
+					sendCommandToJava(cmdId, event.jaxis.value);
+
+					#define AXIS_THRESHOLD 20000
+					if (event.jaxis.axis == 0) // Cần trái - Trục X
+					{
+						if (event.jaxis.value < -AXIS_THRESHOLD)
+						{
+							if (!state_ljoy_left) { state_ljoy_left = true; sendKey(VKEY_LJOY_LEFT, true); }
+						}
+						else if (event.jaxis.value > AXIS_THRESHOLD)
+						{
+							if (!state_ljoy_right) { state_ljoy_right = true; sendKey(VKEY_LJOY_RIGHT, true); }
+						}
+						else
+						{
+							if (state_ljoy_left) { state_ljoy_left = false; sendKey(VKEY_LJOY_LEFT, false); }
+							if (state_ljoy_right) { state_ljoy_right = false; sendKey(VKEY_LJOY_RIGHT, false); }
+						}
+					}
+					else if (event.jaxis.axis == 1) // Cần trái - Trục Y
+					{
+						if (event.jaxis.value < -AXIS_THRESHOLD)
+						{
+							if (!state_ljoy_up) { state_ljoy_up = true; sendKey(VKEY_LJOY_UP, true); }
+						}
+						else if (event.jaxis.value > AXIS_THRESHOLD)
+						{
+							if (!state_ljoy_down) { state_ljoy_down = true; sendKey(VKEY_LJOY_DOWN, true); }
+						}
+						else
+						{
+							if (state_ljoy_up) { state_ljoy_up = false; sendKey(VKEY_LJOY_UP, false); }
+							if (state_ljoy_down) { state_ljoy_down = false; sendKey(VKEY_LJOY_DOWN, false); }
+						}
+					}
+					else if (event.jaxis.axis == 2) // Cần phải - Trục X
+					{
+						if (event.jaxis.value < -AXIS_THRESHOLD)
+						{
+							if (!state_rjoy_left) { state_rjoy_left = true; sendKey(VKEY_RJOY_LEFT, true); }
+						}
+						else if (event.jaxis.value > AXIS_THRESHOLD)
+						{
+							if (!state_rjoy_right) { state_rjoy_right = true; sendKey(VKEY_RJOY_RIGHT, true); }
+						}
+						else
+						{
+							if (state_rjoy_left) { state_rjoy_left = false; sendKey(VKEY_RJOY_LEFT, false); }
+							if (state_rjoy_right) { state_rjoy_right = false; sendKey(VKEY_RJOY_RIGHT, false); }
+						}
+					}
+					else if (event.jaxis.axis == 3) // Cần phải - Trục Y
+					{
+						if (event.jaxis.value < -AXIS_THRESHOLD)
+						{
+							if (!state_rjoy_up) { state_rjoy_up = true; sendKey(VKEY_RJOY_UP, true); }
+						}
+						else if (event.jaxis.value > AXIS_THRESHOLD)
+						{
+							if (!state_rjoy_down) { state_rjoy_down = true; sendKey(VKEY_RJOY_DOWN, true); }
+						}
+						else
+						{
+							if (state_rjoy_up) { state_rjoy_up = false; sendKey(VKEY_RJOY_UP, false); }
+							if (state_rjoy_down) { state_rjoy_down = false; sendKey(VKEY_RJOY_DOWN, false); }
+						}
+					}
+				}
+				break;
+				
 				case SDL_KEYDOWN:
 				case SDL_KEYUP:
 				{
@@ -1579,6 +1677,7 @@ int main(int argc, char* argv[])
 				c_sessionNames.push_back(name);
 			}
 		}
+
 		
 		display_width = 640;
 		display_height = 480;

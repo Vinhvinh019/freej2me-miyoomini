@@ -229,6 +229,7 @@ int c_showFpsPosition = 0;
 bool c_runInBackground = false;
 int c_sessionIndex = 0;
 
+
 // Hotkey holding variables
 bool hotkey_pressed = false;
 Uint32 hotkey_press_time = 0;
@@ -322,8 +323,8 @@ void draw_menu_ui(SDL_Renderer* renderer) {
     };
 
     // Draw rows
-    int start_y = 140;
-    int row_height = 30;
+    int start_y = 130;
+    int row_height = 26;
     for (int i = 0; i < 8; i++) {
         int y = start_y + i * row_height;
         if (i == c_menuSelectedIndex) {
@@ -627,7 +628,7 @@ void *startCapturing(void *args)
 							} else if (key == SDLK_RETURN) { // Start key
 								if (c_menuSelectedIndex == 7) {
 									menu_active = false;
-									sendCommandToJava(0x08, 0); // CMD_KEY_CONFIG
+									sendCommandToJava(0x0A, 0); // CMD_KEY_CONFIG
 								}
 							} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) { // Select / Esc
 								menu_active = false;

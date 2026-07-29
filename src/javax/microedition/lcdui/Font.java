@@ -44,6 +44,8 @@ public final class Font {
 	public static final int STYLE_PLAIN = 0;
 	public static final int STYLE_UNDERLINED = 4;
 
+
+
 	private int face;
 	private int style;
 	private int size;
@@ -139,6 +141,9 @@ public final class Font {
 		 * return 0;
 		 * }
 		 */
+		if ((ch >= 0x4E00 && ch <= 0x9FFF) || (ch >= 0x3400 && ch <= 0x4DBF)) {
+			return 8;
+		}
 		return fm.charWidth(ch);
 		// return fm.getHeight();
 
@@ -219,7 +224,13 @@ public final class Font {
 		if (str == null) {
 			return 0;
 		}
-		return fm.stringWidth(str);
+
+		int len = 0;
+		int strLen = str.length();
+		for (int i = 0; i < strLen; i++) {
+			len += charWidth(str.charAt(i));
+		}
+		return len;
 	}
 
 	public int substringWidth(String str, int offset, int len) {

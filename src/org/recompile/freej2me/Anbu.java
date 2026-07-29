@@ -123,6 +123,7 @@ public class Anbu {
 	private int fps = 16;
 	private int showfps = 0;
 	private int showFpsPosition = 0;
+	private int IncCharWidth = 0;
 	private long lastFpsMeasureTime = 0;
 	private int fpsCount = 0;
 	private int currentFps = 0;
@@ -799,6 +800,17 @@ public class Anbu {
 		} catch (Exception e) {
 			showFpsPosition = 0;
 		}
+		try {
+			IncCharWidth = Integer.parseInt(config.settings.getOrDefault("IncCharWidth", "0"));
+			if (IncCharWidth < 0)
+				IncCharWidth = 0;
+			if (IncCharWidth > 20)
+				IncCharWidth = 20;
+		} catch (Exception e) {
+			IncCharWidth = 0;
+		}
+		// set to font.IncCharWidth of current game
+		applyIncCharWidth(IncCharWidth);
 		org.recompile.mobile.Mobile.runInBackground = Boolean
 				.parseBoolean(config.settings.getOrDefault("runInBackground", "true"));
 	}
@@ -838,7 +850,8 @@ public class Anbu {
 						String.valueOf(org.recompile.mobile.Mobile.runInBackground ? 1 : 0),
 						String.valueOf(org.recompile.mobile.Mobile.activeSessionIndex),
 						String.valueOf(org.recompile.mobile.Mobile.sessions.size()),
-						sessionsNames
+						sessionsNames,
+						String.valueOf(IncCharWidth)
 				};
 
 				ProcessBuilder processBuilder = new ProcessBuilder(args);
@@ -1053,6 +1066,13 @@ public class Anbu {
 	public static float speedMultiplier = 1.0f;
 	public static Boolean showKey = false;
 	public static int screenRotation = 0;
+	public static volatile int leftJoyX = 0;
+	public static volatile int leftJoyY = 0;
+	public static volatile int rightJoyX = 0;
+	public static volatile int rightJoyY = 0;
+
+	private void applyIncCharWidth(int value) {
+	}
 
 	public void onSessionSwitched() {
 		guideShowing = false;
@@ -1065,6 +1085,7 @@ public class Anbu {
 		// sdl.restart();
 		GetConfigKey();
 		configuringKeys = false;
+		applyIncCharWidth(IncCharWidth);
 	}
 
 	public static void forceRepaint() {
@@ -1186,6 +1207,26 @@ public class Anbu {
 						forceRepaint();
 					}
 				}).start();
+				break;
+
+			case 0x0B: // CMD_SET_MIN_CHAR_WIDTH
+				IncCharWidth = value;
+				applyIncCharWidth(IncCharWidth);
+				config.settings.put("IncCharWidth", String.valueOf(IncCharWidth));
+				config.saveConfig();
+				break;
+
+			case 0x20: // CMD_LEFT_JOY_X
+				leftJoyX = (value << 8) >> 8;
+				break;
+			case 0x21: // CMD_LEFT_JOY_Y
+				leftJoyY = (value << 8) >> 8;
+				break;
+			case 0x22: // CMD_RIGHT_JOY_X
+				rightJoyX = (value << 8) >> 8;
+				break;
+			case 0x23: // CMD_RIGHT_JOY_Y
+				rightJoyY = (value << 8) >> 8;
 				break;
 		}
 	}
