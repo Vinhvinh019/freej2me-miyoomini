@@ -489,6 +489,10 @@ public class MIDletLoader extends URLClassLoader {
 		}
 	}
 
+	public String getProperty(String key) {
+		return properties.get(key);
+	}
+
 	public Path findJarResource(String resource) {
 		String ju = "";
 		if (!resource.startsWith("/")) {

@@ -507,6 +507,8 @@ public class Anbu {
 		System.out.println("Tệp jar:" + args[0]);
 
 		if (Mobile.getPlatform().loadJar(args[0])) {
+			// Extract and save MIDlet icon to box art directory if needed
+			checkAndSaveMIDletIcon(args[0], Mobile.getPlatform().loader);
 
 			// Start SDL
 
@@ -526,6 +528,116 @@ public class Anbu {
 		} else {
 			System.out.println("Couldn't load jar...");
 			System.exit(0);
+		}
+	}
+
+	private static void checkAndSaveMIDletIcon(String jarPath, org.recompile.mobile.MIDletLoader loader) {
+		if (loader == null) {
+			return;
+		}
+		try {
+			// 1. Get the base name of the jar file (e.g. game.jar -> game)
+			File jarFile = new File(jarPath);
+			String jarName = jarFile.getName();
+			String baseName = jarName;
+			int lastDot = jarName.lastIndexOf('.');
+			if (lastDot > 0) {
+				baseName = jarName.substring(0, lastDot);
+			}
+
+			// 2. Define the target PNG path in muOS catalogue
+			String targetDirPath = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/";
+			File targetDir = new File(targetDirPath);
+			File targetFile = new File(targetDir, baseName + ".png");
+
+			// 3. If file already exists, do nothing to preserve custom art
+			if (targetFile.exists()) {
+				System.out.println("Icon already exists at: " + targetFile.getAbsolutePath());
+				return;
+			}
+
+			// 4. Try to find the icon path inside the JAR
+			String iconPath = loader.icon;
+			if (iconPath == null || iconPath.trim().isEmpty()) {
+				iconPath = loader.getProperty("MIDlet-Icon");
+			}
+
+			if (iconPath == null || iconPath.trim().isEmpty()) {
+				System.out.println("No icon path found in manifest/JAD.");
+				return;
+			}
+
+			System.out.println("Extracting icon: " + iconPath + " for J2ME game: " + baseName);
+
+			// 5. Open stream for the icon
+			InputStream is = loader.getMIDletResourceAsStream(iconPath);
+			if (is == null && !iconPath.startsWith("/")) {
+				is = loader.getMIDletResourceAsStream("/" + iconPath);
+			}
+			if (is == null && iconPath.startsWith("/")) {
+				is = loader.getMIDletResourceAsStream(iconPath.substring(1));
+			}
+
+			if (is == null) {
+				System.out.println("Could not find resource stream for icon: " + iconPath);
+				return;
+			}
+
+			// 6. Ensure target directory exists, and save the file
+			if (!targetDir.exists()) {
+				targetDir.mkdirs();
+			}
+
+			// Read stream into byte array for fallback raw copy if needed
+			java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+			byte[] buffer = new byte[4096];
+			int bytesRead;
+			while ((bytesRead = is.read(buffer)) != -1) {
+				baos.write(buffer, 0, bytesRead);
+			}
+			byte[] iconData = baos.toByteArray();
+			is.close();
+
+			boolean saved = false;
+			try {
+				java.io.ByteArrayInputStream bais = new java.io.ByteArrayInputStream(iconData);
+				java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(bais);
+				if (img != null) {
+					int width = img.getWidth();
+					int height = img.getHeight();
+					if (width + height > 0) {
+						int upscale = 200 / (width + height);
+						if (upscale > 1) {
+							int newWidth = width * upscale;
+							int newHeight = height * upscale;
+							java.awt.image.BufferedImage scaledImg = new java.awt.image.BufferedImage(newWidth, newHeight, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+							java.awt.Graphics2D g2d = scaledImg.createGraphics();
+							g2d.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+							g2d.drawImage(img, 0, 0, newWidth, newHeight, null);
+							g2d.dispose();
+							img = scaledImg;
+							System.out.println("Upscaled icon from " + width + "x" + height + " to " + newWidth + "x" + newHeight + " (scale factor: " + upscale + ")");
+						}
+					}
+					saved = javax.imageio.ImageIO.write(img, "png", targetFile);
+					if (saved) {
+						System.out.println("Saved and converted icon successfully to: " + targetFile.getAbsolutePath());
+					}
+				}
+			} catch (Throwable t) {
+				System.out.println("ImageIO failed to write icon, falling back to raw copy: " + t.getMessage());
+			}
+
+			// Fallback: Write raw bytes if ImageIO failed or couldn't decode
+			if (!saved) {
+				try (java.io.FileOutputStream fos = new java.io.FileOutputStream(targetFile)) {
+					fos.write(iconData);
+					System.out.println("Saved raw icon bytes successfully to: " + targetFile.getAbsolutePath());
+				}
+			}
+		} catch (Exception e) {
+			System.err.println("Error saving MIDlet icon: " + e.getMessage());
+			e.printStackTrace();
 		}
 	}
 
