@@ -378,8 +378,13 @@ public class MobilePlatform {
 					System.err.println("set gameFileDir: " + path);
 				}
 			}
-			// loader = new MIDletLoader(new URL[]{jar},path+"_"+lcdWidth+lcdHeight);
 			loader = new MIDletLoader(new URL[] { jar }, jarurl, appname + lcdWidth + lcdHeight);
+			// Save box art PNG and temp BMP for menu icons
+			try {
+				org.recompile.freej2me.Anbu.checkAndSaveMIDletIcon(jarurl, loader);
+			} catch (Throwable t) {
+				System.err.println("Failed to run checkAndSaveMIDletIcon: " + t.getMessage());
+			}
 			return true;
 		} catch (Exception e) {
 			System.out.println(e.getMessage());

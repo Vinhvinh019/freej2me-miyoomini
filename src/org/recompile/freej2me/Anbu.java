@@ -531,7 +531,7 @@ public class Anbu {
 		}
 	}
 
-	private static void checkAndSaveMIDletIcon(String jarPath, org.recompile.mobile.MIDletLoader loader) {
+	public static void checkAndSaveMIDletIcon(String jarPath, org.recompile.mobile.MIDletLoader loader) {
 		if (loader == null) {
 			return;
 		}
@@ -545,99 +545,189 @@ public class Anbu {
 				baseName = jarName.substring(0, lastDot);
 			}
 
-			// 2. Define the target PNG path in muOS catalogue
+			// 2. Define paths
 			String targetDirPath = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/";
 			File targetDir = new File(targetDirPath);
 			File targetFile = new File(targetDir, baseName + ".png");
+			File tmpBmpFile = new File("/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + baseName + ".bmp");
 
-			// 3. If file already exists, do nothing to preserve custom art
-			if (targetFile.exists()) {
-				System.out.println("Icon already exists at: " + targetFile.getAbsolutePath());
+			// If both target PNG and tmp BMP exist, we have nothing to do
+			if (targetFile.exists() && tmpBmpFile.exists()) {
 				return;
 			}
 
-			// 4. Try to find the icon path inside the JAR
+			// Try to find the icon path inside the JAR
 			String iconPath = loader.icon;
 			if (iconPath == null || iconPath.trim().isEmpty()) {
 				iconPath = loader.getProperty("MIDlet-Icon");
 			}
 
-			if (iconPath == null || iconPath.trim().isEmpty()) {
-				System.out.println("No icon path found in manifest/JAD.");
-				return;
+			java.awt.image.BufferedImage img = null;
+
+			// If PNG exists but BMP is missing, load PNG to convert to BMP
+			if (targetFile.exists() && !tmpBmpFile.exists()) {
+				try {
+					img = javax.imageio.ImageIO.read(targetFile);
+				} catch (Exception ex) {
+					System.out.println("Failed to read existing PNG: " + ex.getMessage());
+				}
 			}
 
-			System.out.println("Extracting icon: " + iconPath + " for J2ME game: " + baseName);
+			// If we need the image and haven't loaded it yet
+			if (img == null && ((!targetFile.exists()) || (!tmpBmpFile.exists()))) {
+				if (iconPath != null && !iconPath.trim().isEmpty()) {
+					InputStream is = loader.getMIDletResourceAsStream(iconPath);
+					if (is == null && !iconPath.startsWith("/")) {
+						is = loader.getMIDletResourceAsStream("/" + iconPath);
+					}
+					if (is == null && iconPath.startsWith("/")) {
+						is = loader.getMIDletResourceAsStream(iconPath.substring(1));
+					}
 
-			// 5. Open stream for the icon
-			InputStream is = loader.getMIDletResourceAsStream(iconPath);
-			if (is == null && !iconPath.startsWith("/")) {
-				is = loader.getMIDletResourceAsStream("/" + iconPath);
-			}
-			if (is == null && iconPath.startsWith("/")) {
-				is = loader.getMIDletResourceAsStream(iconPath.substring(1));
-			}
+					if (is != null) {
+						// Read into byte array to allow processing
+						java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+						byte[] buffer = new byte[4096];
+						int bytesRead;
+						while ((bytesRead = is.read(buffer)) != -1) {
+							baos.write(buffer, 0, bytesRead);
+						}
+						byte[] iconData = baos.toByteArray();
+						is.close();
 
-			if (is == null) {
-				System.out.println("Could not find resource stream for icon: " + iconPath);
-				return;
-			}
+						try {
+							java.io.ByteArrayInputStream bais = new java.io.ByteArrayInputStream(iconData);
+							img = javax.imageio.ImageIO.read(bais);
+						} catch (Throwable t) {
+							System.out.println("ImageIO failed to read icon: " + t.getMessage());
+						}
 
-			// 6. Ensure target directory exists, and save the file
-			if (!targetDir.exists()) {
-				targetDir.mkdirs();
-			}
-
-			// Read stream into byte array for fallback raw copy if needed
-			java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-			byte[] buffer = new byte[4096];
-			int bytesRead;
-			while ((bytesRead = is.read(buffer)) != -1) {
-				baos.write(buffer, 0, bytesRead);
-			}
-			byte[] iconData = baos.toByteArray();
-			is.close();
-
-			boolean saved = false;
-			try {
-				java.io.ByteArrayInputStream bais = new java.io.ByteArrayInputStream(iconData);
-				java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(bais);
-				if (img != null) {
-					int width = img.getWidth();
-					int height = img.getHeight();
-					if (width + height > 0) {
-						int upscale = 200 / (width + height);
-						if (upscale > 1) {
-							int newWidth = width * upscale;
-							int newHeight = height * upscale;
-							java.awt.image.BufferedImage scaledImg = new java.awt.image.BufferedImage(newWidth, newHeight, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-							java.awt.Graphics2D g2d = scaledImg.createGraphics();
-							g2d.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-							g2d.drawImage(img, 0, 0, newWidth, newHeight, null);
-							g2d.dispose();
-							img = scaledImg;
-							System.out.println("Upscaled icon from " + width + "x" + height + " to " + newWidth + "x" + newHeight + " (scale factor: " + upscale + ")");
+						// If ImageIO failed, but PNG is missing, write raw bytes directly to PNG
+						if (img == null && !targetFile.exists()) {
+							if (!targetDir.exists()) {
+								targetDir.mkdirs();
+							}
+							try (java.io.FileOutputStream fos = new java.io.FileOutputStream(targetFile)) {
+								fos.write(iconData);
+								System.out.println("Saved raw icon bytes successfully to: " + targetFile.getAbsolutePath());
+							}
 						}
 					}
-					saved = javax.imageio.ImageIO.write(img, "png", targetFile);
-					if (saved) {
-						System.out.println("Saved and converted icon successfully to: " + targetFile.getAbsolutePath());
-					}
 				}
-			} catch (Throwable t) {
-				System.out.println("ImageIO failed to write icon, falling back to raw copy: " + t.getMessage());
 			}
 
-			// Fallback: Write raw bytes if ImageIO failed or couldn't decode
-			if (!saved) {
-				try (java.io.FileOutputStream fos = new java.io.FileOutputStream(targetFile)) {
-					fos.write(iconData);
-					System.out.println("Saved raw icon bytes successfully to: " + targetFile.getAbsolutePath());
+			// If we successfully got a BufferedImage, process and save
+			if (img != null) {
+				int width = img.getWidth();
+				int height = img.getHeight();
+				if (width + height > 0) {
+					int upscale = 200 / (width + height);
+					if (upscale > 1) {
+						int newWidth = width * upscale;
+						int newHeight = height * upscale;
+						java.awt.image.BufferedImage scaledImg = new java.awt.image.BufferedImage(newWidth, newHeight, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+						java.awt.Graphics2D g2d = scaledImg.createGraphics();
+						g2d.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+						g2d.drawImage(img, 0, 0, newWidth, newHeight, null);
+						g2d.dispose();
+						img = scaledImg;
+					}
+				}
+
+				// Save PNG if missing
+				if (!targetFile.exists()) {
+					if (!targetDir.exists()) {
+						targetDir.mkdirs();
+					}
+					javax.imageio.ImageIO.write(img, "png", targetFile);
+					System.out.println("Saved PNG icon to: " + targetFile.getAbsolutePath());
+				}
+
+				// Save BMP if missing
+				if (!tmpBmpFile.exists()) {
+					boolean savedBmp = writeBmp(img, tmpBmpFile);
+					if (savedBmp) {
+						System.out.println("Saved BMP icon to: " + tmpBmpFile.getAbsolutePath());
+					} else {
+						System.out.println("Failed to save BMP icon to: " + tmpBmpFile.getAbsolutePath());
+					}
 				}
 			}
 		} catch (Exception e) {
-			System.err.println("Error saving MIDlet icon: " + e.getMessage());
+			System.err.println("Error saving/converting MIDlet icon: " + e.getMessage());
 			e.printStackTrace();
+		}
+	}
+
+	private static boolean writeBmp(java.awt.image.BufferedImage img, File file) {
+		try {
+			int width = img.getWidth();
+			int height = img.getHeight();
+			int pixelDataSize = width * height * 4;
+			int fileSize = 14 + 40 + pixelDataSize;
+			
+			byte[] header = new byte[54];
+			
+			// File Header
+			header[0] = 'B';
+			header[1] = 'M';
+			header[2] = (byte) (fileSize & 0xFF);
+			header[3] = (byte) ((fileSize >> 8) & 0xFF);
+			header[4] = (byte) ((fileSize >> 16) & 0xFF);
+			header[5] = (byte) ((fileSize >> 24) & 0xFF);
+			header[10] = 54;
+			
+			// Info Header
+			header[14] = 40;
+			header[18] = (byte) (width & 0xFF);
+			header[19] = (byte) ((width >> 8) & 0xFF);
+			header[20] = (byte) ((width >> 16) & 0xFF);
+			header[21] = (byte) ((width >> 24) & 0xFF);
+			header[22] = (byte) (height & 0xFF);
+			header[23] = (byte) ((height >> 8) & 0xFF);
+			header[24] = (byte) ((height >> 16) & 0xFF);
+			header[25] = (byte) ((height >> 24) & 0xFF);
+			header[26] = 1;
+			header[28] = 32; // 32-bit BMP
+			header[34] = (byte) (pixelDataSize & 0xFF);
+			header[35] = (byte) ((pixelDataSize >> 8) & 0xFF);
+			header[36] = (byte) ((pixelDataSize >> 16) & 0xFF);
+			header[37] = (byte) ((pixelDataSize >> 24) & 0xFF);
+			
+			File parent = file.getParentFile();
+			if (parent != null && !parent.exists()) {
+				parent.mkdirs();
+			}
+			
+			try (java.io.FileOutputStream fos = new java.io.FileOutputStream(file)) {
+				fos.write(header);
+				
+				int[] pixels = new int[width * height];
+				img.getRGB(0, 0, width, height, pixels, 0, width);
+				
+				byte[] rowBuffer = new byte[width * 4];
+				for (int y = height - 1; y >= 0; y--) {
+					for (int x = 0; x < width; x++) {
+						int argb = pixels[y * width + x];
+						int a = (argb >> 24) & 0xFF;
+						int r = (argb >> 16) & 0xFF;
+						int g = (argb >> 8) & 0xFF;
+						int b = argb & 0xFF;
+						
+						int offset = x * 4;
+						rowBuffer[offset] = (byte) b;
+						rowBuffer[offset + 1] = (byte) g;
+						rowBuffer[offset + 2] = (byte) r;
+						rowBuffer[offset + 3] = (byte) a;
+					}
+					fos.write(rowBuffer);
+				}
+				return true;
+			}
+		} catch (Exception e) {
+			System.err.println("Error writing custom BMP: " + e.getMessage());
+			e.printStackTrace();
+			return false;
 		}
 	}
 

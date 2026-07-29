@@ -361,6 +361,33 @@ bool c_runInBackground = false;
 int c_sessionIndex = 0;
 int c_sessionCount = 1;
 std::vector<std::string> c_sessionNames;
+std::vector<SDL_Texture*> c_sessionTextures;
+
+void load_session_icons(SDL_Renderer* renderer) {
+    for (auto tex : c_sessionTextures) {
+        if (tex) SDL_DestroyTexture(tex);
+    }
+    c_sessionTextures.clear();
+    
+    for (int i = 0; i < (int)c_sessionNames.size(); i++) {
+        std::string bmp_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + c_sessionNames[i] + ".bmp";
+        SDL_Surface* bmp = SDL_LoadBMP(bmp_path.c_str());
+        if (bmp) {
+            SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, bmp);
+            SDL_FreeSurface(bmp);
+            c_sessionTextures.push_back(tex);
+        } else {
+            c_sessionTextures.push_back(nullptr);
+        }
+    }
+}
+
+void free_session_icons() {
+    for (auto tex : c_sessionTextures) {
+        if (tex) SDL_DestroyTexture(tex);
+    }
+    c_sessionTextures.clear();
+}
 
 
 // Hotkey holding variables
@@ -409,6 +436,8 @@ void open_menu() {
         fclose(fp);
     }
 
+    load_session_icons(mRenderer);
+
     orig_rotation = c_rotation;
     orig_speedMultiplier = c_speedMultiplier;
     orig_scaleQuality = c_scaleQuality;
@@ -425,6 +454,7 @@ void open_menu() {
 
 void apply_and_close_menu() {
     menu_active = false;
+    free_session_icons();
     
     // Check what changed and send to Java
     if (c_rotation != orig_rotation) {
@@ -457,6 +487,7 @@ void apply_and_close_menu() {
 
 void cancel_and_close_menu() {
     menu_active = false;
+    free_session_icons();
     
     c_rotation = orig_rotation;
     c_speedMultiplier = orig_speedMultiplier;
@@ -498,10 +529,13 @@ int get_closest_speed_step_index(float speed) {
 void handle_menu_change(bool right) {
     int dir = right ? 1 : -1;
     switch (c_menuSelectedIndex) {
-        case 0: // Rotation
+        case 0: // Switch session
+            c_sessionIndex = (c_sessionIndex + dir + c_sessionCount) % c_sessionCount;
+            break;
+        case 1: // Rotation
             c_rotation = (c_rotation + dir + 4) % 4;
             break;
-        case 1: { // Speed
+        case 2: { // Speed
             int idx = get_closest_speed_step_index(c_speedMultiplier);
             idx += dir;
             if (idx < 0) idx = 0;
@@ -509,20 +543,17 @@ void handle_menu_change(bool right) {
             c_speedMultiplier = SPEED_STEPS[idx];
             break;
         }
-        case 2: // Filter (Scale Quality)
+        case 3: // Filter (Scale Quality)
             c_scaleQuality = 1 - c_scaleQuality;
             break;
-        case 3: // Show keycode
+        case 4: // Show keycode
             c_showKey = !c_showKey;
             break;
-        case 4: // Show FPS
+        case 5: // Show FPS
             c_showFpsPosition = (c_showFpsPosition + dir + 5) % 5;
             break;
-        case 5: // Run in background
+        case 6: // Run in background
             c_runInBackground = !c_runInBackground;
-            break;
-        case 6: // Switch session
-            c_sessionIndex = (c_sessionIndex + dir + c_sessionCount) % c_sessionCount;
             break;
     }
 }
@@ -549,10 +580,79 @@ void draw_menu_ui(SDL_Renderer* renderer) {
     // Header
     // "CAU HINH HE THONG" (17 chars) -> at scale 2: 17 * 8 * 2 = 272. Center: (640 - 272) / 2 = 184
     draw_string(renderer, "CAU HINH HE THONG", 184, 55, 2, gold);
-    // "Up/Down: Chon | Left/Right: Thay doi" (36 chars) -> at scale 1: 36 * 8 = 288. Center: (640 - 288) / 2 = 176
-    draw_string(renderer, "Up/Down: Chon | Left/Right: Thay doi", 176, 85, 1, gray);
 
-    // Prepare label values
+    // Game Selector Row (on top, index 0)
+    if (c_menuSelectedIndex == 0) {
+        SDL_Rect select_rect = { 60, 105, 520, 70 };
+        SDL_SetRenderDrawColor(renderer, 55, 80, 120, 150);
+        SDL_RenderFillRect(renderer, &select_rect);
+        SDL_SetRenderDrawColor(renderer, 0, 220, 255, 255);
+        SDL_RenderDrawRect(renderer, &select_rect);
+    } else {
+        SDL_Rect select_rect = { 60, 105, 520, 70 };
+        SDL_SetRenderDrawColor(renderer, 45, 55, 75, 255);
+        SDL_RenderFillRect(renderer, &select_rect);
+        SDL_SetRenderDrawColor(renderer, 60, 75, 100, 255);
+        SDL_RenderDrawRect(renderer, &select_rect);
+    }
+
+    // Viewport clip for horizontal icon scrolling
+    SDL_Rect clip_rect = { 70, 105, 500, 70 };
+    SDL_RenderSetClipRect(renderer, &clip_rect);
+
+    int icon_size = 48;
+    int icon_spacing = 64;
+    int center_x = 320;
+    int start_x = center_x - (c_sessionIndex * icon_spacing) - icon_size / 2;
+    int icon_y = 116;
+
+    for (int i = 0; i < c_sessionCount; i++) {
+        int x = start_x + i * icon_spacing;
+        
+        // Draw selected highlight border around the icon
+        if (i == c_sessionIndex) {
+            SDL_Rect icon_border = { x - 4, icon_y - 4, icon_size + 8, icon_size + 8 };
+            if (c_menuSelectedIndex == 0) {
+                SDL_SetRenderDrawColor(renderer, 255, 215, 0, 255); // Gold
+            } else {
+                SDL_SetRenderDrawColor(renderer, 0, 220, 255, 255); // Cyan
+            }
+            SDL_RenderDrawRect(renderer, &icon_border);
+            SDL_Rect inner_border = { x - 3, icon_y - 3, icon_size + 6, icon_size + 6 };
+            SDL_RenderDrawRect(renderer, &inner_border);
+        }
+
+        // Draw Icon Texture or fallback text placeholder
+        SDL_Rect dest_rect = { x, icon_y, icon_size, icon_size };
+        if (i < (int)c_sessionTextures.size() && c_sessionTextures[i] != nullptr) {
+            SDL_RenderCopy(renderer, c_sessionTextures[i], NULL, &dest_rect);
+        } else {
+            SDL_SetRenderDrawColor(renderer, 75, 85, 105, 255);
+            SDL_RenderFillRect(renderer, &dest_rect);
+            SDL_SetRenderDrawColor(renderer, 200, 200, 200, 255);
+            SDL_RenderDrawRect(renderer, &dest_rect);
+
+            std::string label = "";
+            if (i < (int)c_sessionNames.size()) {
+                label = c_sessionNames[i];
+            } else {
+                label = "G" + std::to_string(i + 1);
+            }
+            if (label.length() > 3) label = label.substr(0, 3);
+            draw_string(renderer, label, x + 12, icon_y + 20, 1, white);
+        }
+    }
+    SDL_RenderSetClipRect(renderer, NULL); // reset clip
+
+    // Display the currently selected game name below the icons row
+    if (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionNames.size()) {
+        std::string sel_game_name = c_sessionNames[c_sessionIndex];
+        int text_width = sel_game_name.length() * 8;
+        int text_x = (640 - text_width) / 2;
+        draw_string(renderer, sel_game_name, text_x, 180, 1, cyan);
+    }
+
+    // Prepare settings values
     std::string rotation_str = std::to_string(c_rotation * 90) + " deg";
     char speed_buf[32];
     if (c_speedMultiplier == (int)c_speedMultiplier) {
@@ -565,15 +665,6 @@ void draw_menu_ui(SDL_Renderer* renderer) {
     std::string showkey_str = c_showKey ? "Bat" : "Tat";
     std::string showfps_str = (c_showFpsPosition > 0) ? ("Vi tri " + std::to_string(c_showFpsPosition)) : "Tat";
     std::string runinbg_str = c_runInBackground ? "Bat" : "Tat";
-    std::string session_str;
-    if (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionNames.size()) {
-        session_str = c_sessionNames[c_sessionIndex];
-        if (session_str.length() > 15) {
-            session_str = session_str.substr(0, 15);
-        }
-    } else {
-        session_str = "Khong co";
-    }
 
     struct MenuItem {
         std::string label;
@@ -581,23 +672,23 @@ void draw_menu_ui(SDL_Renderer* renderer) {
     };
 
     MenuItem items[] = {
+        { "", "" }, // 0: Game Switcher (drawn above)
         { "Xoay man hinh", rotation_str },
         { "Toc do game", speed_str },
         { "Muot hinh anh", quality_str },
         { "Hien thi ma phim", showkey_str },
         { "Hien thi FPS", showfps_str },
         { "Chay duoi nen", runinbg_str },
-        { "Chuyen game", session_str },
         { "Thiet lap phim", "[Nhan Start]" }
     };
 
-    // Draw rows
-    int start_y = 110;
-    int row_height = 32;
-    for (int i = 0; i < 8; i++) {
-        int y = start_y + i * row_height;
+    // Draw remaining setting rows (indices 1 to 7)
+    int start_y = 195;
+    int row_height = 30;
+    for (int i = 1; i < 8; i++) {
+        int y = start_y + (i - 1) * row_height;
         if (i == c_menuSelectedIndex) {
-            SDL_Rect select_rect = { 60, y - 6, 520, row_height };
+            SDL_Rect select_rect = { 60, y - 5, 520, row_height };
             SDL_SetRenderDrawColor(renderer, 55, 80, 120, 255);
             SDL_RenderFillRect(renderer, &select_rect);
             SDL_SetRenderDrawColor(renderer, 0, 220, 255, 255);
@@ -1036,7 +1127,7 @@ void *startCapturing(void *args)
 									apply_and_close_menu();
 								}
 							} else if (key == M_A) {
-								if (c_menuSelectedIndex == 6) {
+								if (c_menuSelectedIndex == 0) {
 									apply_and_close_menu();
 								} else if (c_menuSelectedIndex == 7) {
 									apply_and_close_menu();
