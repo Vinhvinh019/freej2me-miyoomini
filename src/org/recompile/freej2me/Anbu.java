@@ -643,14 +643,12 @@ public class Anbu {
 					System.out.println("Saved PNG icon to: " + targetFile.getAbsolutePath());
 				}
 
-				// Save BMP if missing
-				if (!tmpBmpFile.exists()) {
-					boolean savedBmp = writeBmp(img, tmpBmpFile);
-					if (savedBmp) {
-						System.out.println("Saved BMP icon to: " + tmpBmpFile.getAbsolutePath());
-					} else {
-						System.out.println("Failed to save BMP icon to: " + tmpBmpFile.getAbsolutePath());
-					}
+				// Save BMP (always write to correct any old 32-bit black BMP files)
+				boolean savedBmp = writeBmp(img, tmpBmpFile);
+				if (savedBmp) {
+					System.out.println("Saved BMP icon to: " + tmpBmpFile.getAbsolutePath());
+				} else {
+					System.out.println("Failed to save BMP icon to: " + tmpBmpFile.getAbsolutePath());
 				}
 			}
 		} catch (Exception e) {
@@ -663,7 +661,8 @@ public class Anbu {
 		try {
 			int width = img.getWidth();
 			int height = img.getHeight();
-			int pixelDataSize = width * height * 4;
+			int rowSize = ((width * 3 + 3) / 4) * 4;
+			int pixelDataSize = rowSize * height;
 			int fileSize = 14 + 40 + pixelDataSize;
 			
 			byte[] header = new byte[54];
@@ -688,7 +687,7 @@ public class Anbu {
 			header[24] = (byte) ((height >> 16) & 0xFF);
 			header[25] = (byte) ((height >> 24) & 0xFF);
 			header[26] = 1;
-			header[28] = 32; // 32-bit BMP
+			header[28] = 24; // 24-bit BMP
 			header[34] = (byte) (pixelDataSize & 0xFF);
 			header[35] = (byte) ((pixelDataSize >> 8) & 0xFF);
 			header[36] = (byte) ((pixelDataSize >> 16) & 0xFF);
@@ -705,20 +704,31 @@ public class Anbu {
 				int[] pixels = new int[width * height];
 				img.getRGB(0, 0, width, height, pixels, 0, width);
 				
-				byte[] rowBuffer = new byte[width * 4];
+				byte[] rowBuffer = new byte[rowSize];
 				for (int y = height - 1; y >= 0; y--) {
 					for (int x = 0; x < width; x++) {
 						int argb = pixels[y * width + x];
 						int a = (argb >> 24) & 0xFF;
-						int r = (argb >> 16) & 0xFF;
-						int g = (argb >> 8) & 0xFF;
-						int b = argb & 0xFF;
 						
-						int offset = x * 4;
-						rowBuffer[offset] = (byte) b;
-						rowBuffer[offset + 1] = (byte) g;
-						rowBuffer[offset + 2] = (byte) r;
-						rowBuffer[offset + 3] = (byte) a;
+						int offset = x * 3;
+						if (a < 128) {
+							// Transparent: write Magenta (R=255, G=0, B=255)
+							rowBuffer[offset] = (byte) 255;     // B
+							rowBuffer[offset + 1] = (byte) 0;   // G
+							rowBuffer[offset + 2] = (byte) 255; // R
+						} else {
+							int r = (argb >> 16) & 0xFF;
+							int g = (argb >> 8) & 0xFF;
+							int b = argb & 0xFF;
+							
+							// Shift slightly if pixel is exactly Magenta to avoid transparent hole
+							if (r == 255 && g == 0 && b == 255) {
+								g = 1;
+							}
+							rowBuffer[offset] = (byte) b;
+							rowBuffer[offset + 1] = (byte) g;
+							rowBuffer[offset + 2] = (byte) r;
+						}
 					}
 					fos.write(rowBuffer);
 				}
@@ -1416,6 +1426,40 @@ public class Anbu {
 				applyIncCharWidth(IncCharWidth);
 				config.settings.put("IncCharWidth", String.valueOf(IncCharWidth));
 				config.saveConfig();
+				break;
+
+			case 0x0C: // CMD_RUN_NEW_GAME
+				final int gameIdx = value;
+				guideShowing = false;
+				org.recompile.mobile.Mobile.systemMenuOpen = false;
+				new Thread(new Runnable() {
+					public void run() {
+						try {
+							File dir = new File("/mnt/mmc/ROMS/J2ME");
+							if (!dir.exists()) {
+								dir = new File("./");
+							}
+							File[] files = dir.listFiles(new java.io.FilenameFilter() {
+								public boolean accept(File d, String name) {
+									return name.endsWith(".jar");
+								}
+							});
+							if (files != null && gameIdx >= 0 && gameIdx < files.length) {
+								java.util.Arrays.sort(files, new java.util.Comparator<File>() {
+									public int compare(File f1, File f2) {
+										return f1.getName().compareTo(f2.getName());
+									}
+								});
+								String targetJar = files[gameIdx].getAbsolutePath();
+								System.out.println("[Anbu] Launching new game from index " + gameIdx + ": " + targetJar);
+								org.recompile.mobile.Mobile.loadAndSwitchToJar(targetJar);
+							}
+						} catch (Exception ex) {
+							System.err.println("Error running new game: " + ex.getMessage());
+							ex.printStackTrace();
+						}
+					}
+				}).start();
 				break;
 
 			case 0x20: // CMD_LEFT_JOY_X

@@ -320,9 +320,11 @@ public class Mobile {
 			}
 		}
 
-		// Check if jarPath is already registered
+		// Check if jarPath is already registered (compare only by filename)
+		String targetFilename = new java.io.File(jarPath).getName();
 		for (int i = 0; i < sessions.size(); i++) {
-			if (sessions.get(i).jarPath.equals(jarPath)) {
+			String sessFilename = new java.io.File(sessions.get(i).jarPath).getName();
+			if (sessFilename.equalsIgnoreCase(targetFilename)) {
 				sessions.set(i, new GameSession(jarPath, appName, platform, display, platform.loader,
 						javax.microedition.midlet.MIDlet.properties));
 				activeSessionIndex = i;
@@ -399,6 +401,17 @@ public class Mobile {
 	public static void loadAndSwitchToJar(final String jarPath) {
 
 		try {
+			// If the game is already open in an existing session, switch to it (compare only by filename)
+			String targetFilename = new java.io.File(jarPath).getName();
+			for (int i = 0; i < sessions.size(); i++) {
+				String sessFilename = new java.io.File(sessions.get(i).jarPath).getName();
+				if (sessFilename.equalsIgnoreCase(targetFilename)) {
+					System.out.println("[SessionManager] Game already running. Switching to existing session: " + sessions.get(i).appName);
+					switchToSession(i);
+					return;
+				}
+			}
+
 			// Save current active session first
 			if (activeSessionIndex >= 0 && activeSessionIndex < sessions.size()) {
 				GameSession current = sessions.get(activeSessionIndex);

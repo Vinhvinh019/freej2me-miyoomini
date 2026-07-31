@@ -5,22 +5,6 @@ Authors:
 	FreeJ2ME    D. Richardson (recompile @ retropie)
 	
 To compile : g++ -std=c++11 -lSDL2 -lpthread -lfreeimage -o anbu anbu.cpp
-
-This file is part of FreeJ2ME.
-
-FreeJ2ME is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-FreeJ2ME is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with FreeJ2ME.  If not, see http://www.gnu.org/licenses/
-
 */
 
 #include <iostream>
@@ -31,16 +15,19 @@ along with FreeJ2ME.  If not, see http://www.gnu.org/licenses/
 #include <sys/select.h>
 #include "cJSON.h"
 #include "font8x8.h"
-
-#define BYTES 2
+#include <dirent.h>
+#include <algorithm>
 
 #define M_A 3
 #define M_B 4
 #define M_Y 5
 #define M_X 6
+#define BYTES 2
 #define M_select 9
 #define M_start 10
 #define M_L 7
+
+
 #define M_L2 13
 #define M_R 8
 #define M_R2 14
@@ -363,6 +350,81 @@ int c_sessionCount = 1;
 std::vector<std::string> c_sessionNames;
 std::vector<SDL_Texture*> c_sessionTextures;
 
+int c_switcherIndex = 0;
+bool new_game_menu_active = false;
+int selected_new_game_idx = 0;
+std::vector<std::string> new_game_files;
+std::vector<std::string> new_game_names;
+std::vector<SDL_Texture*> new_game_textures;
+
+bool request_scan_new_games = false;
+bool request_apply_menu = false;
+bool request_cancel_menu = false;
+bool request_back_to_main_menu = false;
+
+void scan_new_games(SDL_Renderer* renderer) {
+    new_game_files.clear();
+    new_game_names.clear();
+    for (auto tex : new_game_textures) {
+        if (tex) SDL_DestroyTexture(tex);
+    }
+    new_game_textures.clear();
+    
+    DIR* dir = opendir("/mnt/mmc/ROMS/J2ME");
+    if (!dir) {
+        dir = opendir(".");
+    }
+    if (dir) {
+        struct dirent* entry;
+        while ((entry = readdir(dir)) != NULL) {
+            std::string name = entry->d_name;
+            if (name.length() > 4 && name.substr(name.length() - 4) == ".jar") {
+                new_game_files.push_back(name);
+            }
+        }
+        closedir(dir);
+    }
+    
+    std::sort(new_game_files.begin(), new_game_files.end());
+    for (const auto& file : new_game_files) {
+        new_game_names.push_back(file.substr(0, file.length() - 4));
+    }
+     printf("[scan_new_games] total:%d\n", (int)new_game_names.size());
+        fflush(stdout);
+    for (int i = 0; i < (int)new_game_names.size(); i++) {
+        std::string bmp_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + new_game_names[i] + ".bmp";
+        SDL_Surface* bmp = SDL_LoadBMP(bmp_path.c_str());
+       
+		FILE* log_file = fopen("/mnt/mmc/MUOS/log/freej2me_debug.log", "a");
+		if (log_file) {
+			fprintf(log_file, "[scan_new_games] Loading BMP: %s -> %s\n", bmp_path.c_str(), bmp ? "SUCCESS" : "FAILED");
+			fclose(log_file);
+		}
+        if (bmp) {
+            int ck_ret = SDL_SetColorKey(bmp, SDL_TRUE, SDL_MapRGB(bmp->format, 255, 0, 255));
+            SDL_ClearError();
+            SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, bmp);
+            const char* sdl_err = SDL_GetError();
+            FILE* log_file2 = fopen("/mnt/mmc/MUOS/log/freej2me_debug.log", "a");
+            if (log_file2) {
+                fprintf(log_file2, "[scan_new_games] ColorKey: %d, Texture: %p, CreateTextureError: %s\n", ck_ret, tex, (sdl_err && *sdl_err) ? sdl_err : "None");
+                fclose(log_file2);
+            }
+            SDL_FreeSurface(bmp);
+            new_game_textures.push_back(tex);
+        } else {
+            new_game_textures.push_back(nullptr);
+        }
+    }
+}
+
+void free_new_game_textures() {
+    for (auto tex : new_game_textures) {
+        if (tex) SDL_DestroyTexture(tex);
+    }
+    new_game_textures.clear();
+}
+
 void load_session_icons(SDL_Renderer* renderer) {
     for (auto tex : c_sessionTextures) {
         if (tex) SDL_DestroyTexture(tex);
@@ -372,7 +434,10 @@ void load_session_icons(SDL_Renderer* renderer) {
     for (int i = 0; i < (int)c_sessionNames.size(); i++) {
         std::string bmp_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + c_sessionNames[i] + ".bmp";
         SDL_Surface* bmp = SDL_LoadBMP(bmp_path.c_str());
+        printf("[load_session_icons] Loading BMP: %s -> %s\n", bmp_path.c_str(), bmp ? "SUCCESS" : "FAILED");
+        fflush(stdout);
         if (bmp) {
+            SDL_SetColorKey(bmp, SDL_TRUE, SDL_MapRGB(bmp->format, 255, 0, 255));
             SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, bmp);
             SDL_FreeSurface(bmp);
             c_sessionTextures.push_back(tex);
@@ -446,15 +511,18 @@ void open_menu() {
     orig_runInBackground = c_runInBackground;
     orig_sessionIndex = c_sessionIndex;
 
-    
+    c_switcherIndex = c_sessionIndex + 1;
     c_menuSelectedIndex = 0;
+    new_game_menu_active = false;
     menu_active = true;
     sendCommandToJava(0x01, 0); // CMD_OPEN_MENU
 }
 
 void apply_and_close_menu() {
     menu_active = false;
+    new_game_menu_active = false;
     free_session_icons();
+    free_new_game_textures();
     
     // Check what changed and send to Java
     if (c_rotation != orig_rotation) {
@@ -477,17 +545,21 @@ void apply_and_close_menu() {
     if (c_runInBackground != orig_runInBackground) {
         sendCommandToJava(0x07, c_runInBackground ? 1 : 0);
     }
+    if (c_switcherIndex > 0) {
+        c_sessionIndex = c_switcherIndex - 1;
+    }
     if (c_sessionIndex != orig_sessionIndex) {
         sendCommandToJava(0x08, c_sessionIndex);
     }
 
-    
     sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
 }
 
 void cancel_and_close_menu() {
     menu_active = false;
+    new_game_menu_active = false;
     free_session_icons();
+    free_new_game_textures();
     
     c_rotation = orig_rotation;
     c_speedMultiplier = orig_speedMultiplier;
@@ -497,7 +569,6 @@ void cancel_and_close_menu() {
     c_runInBackground = orig_runInBackground;
     c_sessionIndex = orig_sessionIndex;
 
-    
     rotate = c_rotation;
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
     
@@ -530,7 +601,7 @@ void handle_menu_change(bool right) {
     int dir = right ? 1 : -1;
     switch (c_menuSelectedIndex) {
         case 0: // Switch session
-            c_sessionIndex = (c_sessionIndex + dir + c_sessionCount) % c_sessionCount;
+            c_switcherIndex = (c_switcherIndex + dir + c_sessionCount + 1) % (c_sessionCount + 1);
             break;
         case 1: // Rotation
             c_rotation = (c_rotation + dir + 4) % 4;
@@ -603,14 +674,14 @@ void draw_menu_ui(SDL_Renderer* renderer) {
     int icon_size = 48;
     int icon_spacing = 64;
     int center_x = 320;
-    int start_x = center_x - (c_sessionIndex * icon_spacing) - icon_size / 2;
+    int start_x = center_x - (c_switcherIndex * icon_spacing) - icon_size / 2;
     int icon_y = 116;
 
-    for (int i = 0; i < c_sessionCount; i++) {
+    for (int i = 0; i <= c_sessionCount; i++) {
         int x = start_x + i * icon_spacing;
         
         // Draw selected highlight border around the icon
-        if (i == c_sessionIndex) {
+        if (i == c_switcherIndex) {
             SDL_Rect icon_border = { x - 4, icon_y - 4, icon_size + 8, icon_size + 8 };
             if (c_menuSelectedIndex == 0) {
                 SDL_SetRenderDrawColor(renderer, 255, 215, 0, 255); // Gold
@@ -622,34 +693,53 @@ void draw_menu_ui(SDL_Renderer* renderer) {
             SDL_RenderDrawRect(renderer, &inner_border);
         }
 
-        // Draw Icon Texture or fallback text placeholder
-        SDL_Rect dest_rect = { x, icon_y, icon_size, icon_size };
-        if (i < (int)c_sessionTextures.size() && c_sessionTextures[i] != nullptr) {
-            SDL_RenderCopy(renderer, c_sessionTextures[i], NULL, &dest_rect);
-        } else {
-            SDL_SetRenderDrawColor(renderer, 75, 85, 105, 255);
+        if (i == 0) {
+            // Draw a placeholder box with a "+" symbol
+            SDL_SetRenderDrawColor(renderer, 50, 70, 95, 255);
+            SDL_Rect dest_rect = { x, icon_y, icon_size, icon_size };
             SDL_RenderFillRect(renderer, &dest_rect);
             SDL_SetRenderDrawColor(renderer, 200, 200, 200, 255);
             SDL_RenderDrawRect(renderer, &dest_rect);
-
-            std::string label = "";
-            if (i < (int)c_sessionNames.size()) {
-                label = c_sessionNames[i];
+            
+            draw_string(renderer, "+", x + 16, icon_y + 16, 2, white);
+        } else {
+            int sess_idx = i - 1;
+            SDL_Rect dest_rect = { x, icon_y, icon_size, icon_size };
+            if (sess_idx < (int)c_sessionTextures.size() && c_sessionTextures[sess_idx] != nullptr) {
+                SDL_RenderCopy(renderer, c_sessionTextures[sess_idx], NULL, &dest_rect);
             } else {
-                label = "G" + std::to_string(i + 1);
+                SDL_SetRenderDrawColor(renderer, 75, 85, 105, 255);
+                SDL_RenderFillRect(renderer, &dest_rect);
+                SDL_SetRenderDrawColor(renderer, 200, 200, 200, 255);
+                SDL_RenderDrawRect(renderer, &dest_rect);
+
+                std::string label = "";
+                if (sess_idx < (int)c_sessionNames.size()) {
+                    label = c_sessionNames[sess_idx];
+                } else {
+                    label = "G" + std::to_string(sess_idx + 1);
+                }
+                if (label.length() > 3) label = label.substr(0, 3);
+                draw_string(renderer, label, x + 12, icon_y + 20, 1, white);
             }
-            if (label.length() > 3) label = label.substr(0, 3);
-            draw_string(renderer, label, x + 12, icon_y + 20, 1, white);
         }
     }
     SDL_RenderSetClipRect(renderer, NULL); // reset clip
 
     // Display the currently selected game name below the icons row
-    if (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionNames.size()) {
-        std::string sel_game_name = c_sessionNames[c_sessionIndex];
+    if (c_switcherIndex == 0) {
+        std::string sel_game_name = "CHAY GAME MOI (+)";
         int text_width = sel_game_name.length() * 8;
         int text_x = (640 - text_width) / 2;
         draw_string(renderer, sel_game_name, text_x, 180, 1, cyan);
+    } else {
+        int sess_idx = c_switcherIndex - 1;
+        if (sess_idx >= 0 && sess_idx < (int)c_sessionNames.size()) {
+            std::string sel_game_name = c_sessionNames[sess_idx];
+            int text_width = sel_game_name.length() * 8;
+            int text_x = (640 - text_width) / 2;
+            draw_string(renderer, sel_game_name, text_x, 180, 1, cyan);
+        }
     }
 
     // Prepare settings values
@@ -705,6 +795,139 @@ void draw_menu_ui(SDL_Renderer* renderer) {
     // Footer
     // "Select: Huy | Start: Xong" (32 chars) -> at scale 1: 32 * 8 = 256. Center: (640 - 256) / 2 = 192
     draw_string(renderer, "Select: Huy | Start: Xong", 192, 415, 1, gray);
+}
+
+void draw_new_game_menu_ui(SDL_Renderer* renderer) {
+    // 1. Semi-transparent overlay
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 20, 24, 35, 200);
+    SDL_RenderFillRect(renderer, NULL);
+
+    // 2. Menu background box (640x480 screen assumed, center box 540x410)
+    SDL_Rect menu_box = { 50, 35, 540, 410 };
+    SDL_SetRenderDrawColor(renderer, 35, 45, 65, 255);
+    SDL_RenderFillRect(renderer, &menu_box);
+    SDL_SetRenderDrawColor(renderer, 60, 80, 110, 255);
+    SDL_RenderDrawRect(renderer, &menu_box);
+
+    SDL_Color gold = { 255, 215, 0, 255 };
+    SDL_Color white = { 255, 255, 255, 255 };
+    SDL_Color cyan = { 0, 220, 255, 255 };
+    SDL_Color gray = { 180, 180, 180, 255 };
+
+    // Title
+    draw_string(renderer, "CHAY GAME MOI", 240, 55, 2, gold);
+    draw_string(renderer, "Up/Down/Left/Right: Chon | A: Chay | Select: Quay lai", 112, 80, 1, gray);
+
+    // Viewport clip for vertical grid scrolling
+    SDL_Rect clip_rect = { 60, 100, 520, 280 };
+    SDL_RenderSetClipRect(renderer, &clip_rect);
+
+    int icon_size = 48;
+    int col_spacing = 76;
+    int row_spacing = 76;
+    int num_cols = 6;
+    int grid_start_x = 90;
+    int grid_start_y = 110;
+
+    int selected_row = 0;
+    if (new_game_files.size() > 0) {
+        selected_row = selected_new_game_idx / num_cols;
+    }
+    int scroll_row = 0;
+    if (selected_row >= 3) {
+        scroll_row = selected_row - 2;
+    }
+
+    for (int i = 0; i < (int)new_game_files.size(); i++) {
+        int col = i % num_cols;
+        int row = i / num_cols;
+        
+        int x = grid_start_x + col * col_spacing;
+        int y = grid_start_y + (row - scroll_row) * row_spacing;
+
+        // Draw highlight border if selected
+        if (i == selected_new_game_idx) {
+            SDL_Rect icon_border = { x - 4, y - 4, icon_size + 8, icon_size + 8 };
+            SDL_SetRenderDrawColor(renderer, 255, 215, 0, 255); // Gold
+            SDL_RenderDrawRect(renderer, &icon_border);
+            SDL_Rect inner_border = { x - 3, y - 3, icon_size + 6, icon_size + 6 };
+            SDL_RenderDrawRect(renderer, &inner_border);
+        }
+
+        // Draw Icon or placeholder
+        SDL_Rect dest_rect = { x, y, icon_size, icon_size };
+        if (i < (int)new_game_textures.size() && new_game_textures[i] != nullptr) {
+            static int log_counter = 0;
+            if (log_counter < 10) { // limit log clutter
+                SDL_ClearError();
+                int rc_ret = SDL_RenderCopy(renderer, new_game_textures[i], NULL, &dest_rect);
+                const char* sdl_err = SDL_GetError();
+                FILE* log_file3 = fopen("/mnt/mmc/MUOS/log/freej2me_debug.log", "a");
+                if (log_file3) {
+                    fprintf(log_file3, "[draw_new_game_menu_ui] Rendering texture at index %d: %p for %s, RenderCopyRet: %d, RenderCopyError: %s\n", 
+                            i, new_game_textures[i], new_game_names[i].c_str(), rc_ret, (sdl_err && *sdl_err) ? sdl_err : "None");
+                    fclose(log_file3);
+                }
+                log_counter++;
+            } else {
+                SDL_RenderCopy(renderer, new_game_textures[i], NULL, &dest_rect);
+            }
+        } else {
+            SDL_SetRenderDrawColor(renderer, 75, 85, 105, 255);
+            SDL_RenderFillRect(renderer, &dest_rect);
+            SDL_SetRenderDrawColor(renderer, 200, 200, 200, 255);
+            SDL_RenderDrawRect(renderer, &dest_rect);
+
+            std::string label = new_game_names[i];
+            if (label.length() > 3) label = label.substr(0, 3);
+            draw_string(renderer, label, x + 12, y + 20, 1, white);
+        }
+
+        // Draw Play Icon Overlay if game is already running
+        bool is_running = false;
+        for (const auto& sess_name : c_sessionNames) {
+            if (sess_name == new_game_names[i]) {
+                is_running = true;
+                break;
+            }
+        }
+        if (is_running) {
+            int box_x = x + 1;
+            int box_y = y + 1;
+            int box_size = 16;
+            
+            // Draw semi-transparent black background box in the top-left
+            SDL_Rect play_bg = { box_x, box_y, box_size, box_size };
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 180);
+            SDL_RenderFillRect(renderer, &play_bg);
+            
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 180);
+            SDL_RenderDrawRect(renderer, &play_bg);
+            
+            // Center of the play symbol within the 16x16 box
+            int cx = box_x + box_size / 2;
+            int cy = box_y + box_size / 2;
+            
+            // Draw play triangle pointing right
+            SDL_SetRenderDrawColor(renderer, 0, 255, 128, 255); // Neon Green/Cyan
+            for (int px = cx - 2; px <= cx + 3; px++) {
+                float t = (px - (cx - 2)) / 5.0f;
+                int half_h = (int)(3.0f * (1.0f - t));
+                SDL_RenderDrawLine(renderer, px, cy - half_h, px, cy + half_h);
+            }
+        }
+    }
+    SDL_RenderSetClipRect(renderer, NULL); // reset clip
+
+    // Display selected game name at the bottom of the sub-menu box
+    if (selected_new_game_idx >= 0 && selected_new_game_idx < (int)new_game_names.size()) {
+        std::string sel_game_name = new_game_names[selected_new_game_idx];
+        int text_width = sel_game_name.length() * 8;
+        int text_x = (640 - text_width) / 2;
+        draw_string(renderer, sel_game_name, text_x, 395, 1, cyan);
+    }
 }
 
 void drawFrame(unsigned char *frame, SDL_Texture *mTexture,size_t pitch, SDL_Rect *dest, int interFrame = 16)
@@ -861,6 +1084,26 @@ void startStreaming()
 	//从输入流里读取到frame
 	while (capturing)
 	{
+		// Process deferred menu request flags in main thread (EGL context safe)
+		if (request_scan_new_games) {
+			scan_new_games(mRenderer);
+			request_scan_new_games = false;
+			selected_new_game_idx = 0;
+			new_game_menu_active = true;
+		}
+		if (request_apply_menu) {
+			apply_and_close_menu();
+			request_apply_menu = false;
+		}
+		if (request_cancel_menu) {
+			cancel_and_close_menu();
+			request_cancel_menu = false;
+		}
+		if (request_back_to_main_menu) {
+			free_new_game_textures();
+			new_game_menu_active = false;
+			request_back_to_main_menu = false;
+		}
 
 		// Check hotkey hold duration
 		if (hotkey_pressed && !hotkey_triggered_menu) {
@@ -876,7 +1119,11 @@ void startStreaming()
 
 		if (menu_active) {
 			SDL_RenderClear(mRenderer);
-			draw_menu_ui(mRenderer);
+			if (new_game_menu_active) {
+				draw_new_game_menu_ui(mRenderer);
+			} else {
+				draw_menu_ui(mRenderer);
+			}
 			SDL_RenderPresent(mRenderer);
 			SDL_Delay(16); // ~60fps
 			continue;
@@ -1095,7 +1342,7 @@ void *startCapturing(void *args)
 						if (event.type == SDL_JOYBUTTONDOWN) {
 							mod = 1;
 							if (menu_active) {
-								cancel_and_close_menu();
+								request_cancel_menu = true;
 							} else {
 								hotkey_pressed = true;
 								hotkey_press_time = SDL_GetTicks();
@@ -1111,30 +1358,55 @@ void *startCapturing(void *args)
 
 					if (menu_active) {
 						if (event.type == SDL_JOYBUTTONDOWN) {
-							if (key == M_UP) {
-								c_menuSelectedIndex = (c_menuSelectedIndex - 1 + 8) % 8;
-							} else if (key == M_DOWN) {
-								c_menuSelectedIndex = (c_menuSelectedIndex + 1) % 8;
-							} else if (key == M_LEFT) {
-								handle_menu_change(false);
-							} else if (key == M_RIGHT) {
-								handle_menu_change(true);
-							} else if (key == M_start) {
-								if (c_menuSelectedIndex == 7) {
-									apply_and_close_menu();
-									sendCommandToJava(0x0A, 0); // CMD_KEY_CONFIG
-								} else {
-									apply_and_close_menu();
+							if (new_game_menu_active) {
+								int num_cols = 6;
+								if (key == M_UP) {
+									selected_new_game_idx = std::max(0, selected_new_game_idx - num_cols);
+								} else if (key == M_DOWN) {
+									selected_new_game_idx = std::min((int)new_game_files.size() - 1, selected_new_game_idx + num_cols);
+								} else if (key == M_LEFT) {
+									selected_new_game_idx = std::max(0, selected_new_game_idx - 1);
+								} else if (key == M_RIGHT) {
+									selected_new_game_idx = std::min((int)new_game_files.size() - 1, selected_new_game_idx + 1);
+								} else if (key == M_A || key == M_start) {
+									if (selected_new_game_idx >= 0 && selected_new_game_idx < (int)new_game_files.size()) {
+										sendCommandToJava(0x0C, selected_new_game_idx);
+										new_game_menu_active = false;
+										request_apply_menu = true;
+									}
+								} else if (key == M_select) {
+									request_back_to_main_menu = true;
 								}
-							} else if (key == M_A) {
-								if (c_menuSelectedIndex == 0) {
-									apply_and_close_menu();
-								} else if (c_menuSelectedIndex == 7) {
-									apply_and_close_menu();
-									sendCommandToJava(0x0A, 0); // CMD_KEY_CONFIG
+							} else {
+								if (key == M_UP) {
+									c_menuSelectedIndex = (c_menuSelectedIndex - 1 + 8) % 8;
+								} else if (key == M_DOWN) {
+									c_menuSelectedIndex = (c_menuSelectedIndex + 1) % 8;
+								} else if (key == M_LEFT) {
+									handle_menu_change(false);
+								} else if (key == M_RIGHT) {
+									handle_menu_change(true);
+								} else if (key == M_start) {
+									if (c_menuSelectedIndex == 7) {
+										request_apply_menu = true;
+										sendCommandToJava(0x0A, 0); // CMD_KEY_CONFIG
+									} else {
+										request_apply_menu = true;
+									}
+								} else if (key == M_A) {
+									if (c_menuSelectedIndex == 0) {
+										if (c_switcherIndex == 0) {
+											request_scan_new_games = true;
+										} else {
+											request_apply_menu = true;
+										}
+									} else if (c_menuSelectedIndex == 7) {
+										request_apply_menu = true;
+										sendCommandToJava(0x0A, 0); // CMD_KEY_CONFIG
+									}
+								} else if (key == M_select) {
+									request_cancel_menu = true;
 								}
-							} else if (key == M_select) {
-								cancel_and_close_menu();
 							}
 						}
 						break; // Intercept: don't send to Java
@@ -1430,7 +1702,7 @@ void *startCapturing(void *args)
 						if (event.type == SDL_KEYDOWN) {
 							if (!event.key.repeat) {
 								if (menu_active) {
-									cancel_and_close_menu();
+									request_cancel_menu = true;
 								} else {
 									hotkey_pressed = true;
 									hotkey_press_time = SDL_GetTicks();
@@ -1453,23 +1725,50 @@ void *startCapturing(void *args)
 
 					if (menu_active) {
 						if (event.type == SDL_KEYDOWN) {
-							if (key == SDLK_UP) {
-								c_menuSelectedIndex = (c_menuSelectedIndex - 1 + 8) % 8;
-							} else if (key == SDLK_DOWN) {
-								c_menuSelectedIndex = (c_menuSelectedIndex + 1) % 8;
-							} else if (key == SDLK_LEFT) {
-								handle_menu_change(false);
-							} else if (key == SDLK_RIGHT) {
-								handle_menu_change(true);
-							} else if (key == SDLK_RETURN) {
-								if (c_menuSelectedIndex == 7) {
-									apply_and_close_menu();
-									sendCommandToJava(0x0A, 0); // CMD_KEY_CONFIG
-								} else {
-									apply_and_close_menu();
+							if (new_game_menu_active) {
+								int num_cols = 6;
+								if (key == SDLK_UP) {
+									selected_new_game_idx = std::max(0, selected_new_game_idx - num_cols);
+								} else if (key == SDLK_DOWN) {
+									selected_new_game_idx = std::min((int)new_game_files.size() - 1, selected_new_game_idx + num_cols);
+								} else if (key == SDLK_LEFT) {
+									selected_new_game_idx = std::max(0, selected_new_game_idx - 1);
+								} else if (key == SDLK_RIGHT) {
+									selected_new_game_idx = std::min((int)new_game_files.size() - 1, selected_new_game_idx + 1);
+								} else if (key == SDLK_RETURN) {
+									if (selected_new_game_idx >= 0 && selected_new_game_idx < (int)new_game_files.size()) {
+										sendCommandToJava(0x0C, selected_new_game_idx);
+										new_game_menu_active = false;
+										request_apply_menu = true;
+									}
+								} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
+									request_back_to_main_menu = true;
 								}
-							} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
-								cancel_and_close_menu();
+							} else {
+								if (key == SDLK_UP) {
+									c_menuSelectedIndex = (c_menuSelectedIndex - 1 + 8) % 8;
+								} else if (key == SDLK_DOWN) {
+									c_menuSelectedIndex = (c_menuSelectedIndex + 1) % 8;
+								} else if (key == SDLK_LEFT) {
+									handle_menu_change(false);
+								} else if (key == SDLK_RIGHT) {
+									handle_menu_change(true);
+								} else if (key == SDLK_RETURN) {
+									if (c_menuSelectedIndex == 0) {
+										if (c_switcherIndex == 0) {
+											request_scan_new_games = true;
+										} else {
+											request_apply_menu = true;
+										}
+									} else if (c_menuSelectedIndex == 7) {
+										request_apply_menu = true;
+										sendCommandToJava(0x0A, 0); // CMD_KEY_CONFIG
+									} else {
+										request_apply_menu = true;
+									}
+								} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
+									request_cancel_menu = true;
+								}
 							}
 						}
 						break; // Intercept: don't send to Java

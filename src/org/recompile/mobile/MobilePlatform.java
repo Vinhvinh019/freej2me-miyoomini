@@ -348,7 +348,7 @@ public class MobilePlatform {
 
 	public boolean loadJar(String jarurl) {
 		try {
-			this.originalJarUrl = jarurl;
+			this.originalJarUrl = new java.io.File(jarurl).getAbsolutePath();
 			System.out.println("Loading Jar url: " + jarurl);
 			URL jar;
 			if (jarurl.startsWith("/")) {
