@@ -230,14 +230,7 @@ public abstract class Canvas extends Displayable {
 					recursiveRepaintScheduled = true;
 					Display disp = Mobile.getDisplay();
 					if (disp != null) {
-						disp.callSerially(new Runnable() {
-							public void run() {
-								synchronized (stateLock) {
-									recursiveRepaintScheduled = false;
-								}
-								triggerRepaint(x, y, w, h);
-							}
-						});
+						disp.callSerially(new RepaintRunnable(this, x, y, w, h, true));
 					} else {
 						repaintPending = true;
 					}
@@ -283,11 +276,7 @@ public abstract class Canvas extends Displayable {
 			if (shouldRepaint) {
 				Display disp = Mobile.getDisplay();
 				if (disp != null) {
-					disp.callSerially(new Runnable() {
-						public void run() {
-							triggerRepaint(x, y, w, h);
-						}
-					});
+					disp.callSerially(new RepaintRunnable(this, x, y, w, h, false));
 				} else {
 					repaint(x, y, w, h);
 				}
@@ -332,6 +321,54 @@ public abstract class Canvas extends Displayable {
 
 	public void notifySetCurrent() {
 		repaint();
+	}
+
+	static class RepaintRunnable implements Runnable {
+		final Canvas canvas;
+		int x, y, w, h;
+		private final boolean isRecursive;
+
+		public RepaintRunnable(Canvas canvas, int x, int y, int w, int h, boolean isRecursive) {
+			this.canvas = canvas;
+			this.x = x;
+			this.y = y;
+			this.w = w;
+			this.h = h;
+			this.isRecursive = isRecursive;
+		}
+
+		public void run() {
+			if (isRecursive) {
+				synchronized (canvas.stateLock) {
+					canvas.recursiveRepaintScheduled = false;
+				}
+			}
+			canvas.triggerRepaint(x, y, w, h);
+		}
+
+		public void merge(RepaintRunnable other) {
+			int nx = Math.min(this.x, other.x);
+			int ny = Math.min(this.y, other.y);
+			int nw = Math.max(this.x + this.w, other.x + other.w) - nx;
+			int nh = Math.max(this.y + this.h, other.y + other.h) - ny;
+			this.x = nx;
+			this.y = ny;
+			this.w = nw;
+			this.h = nh;
+		}
+
+		@Override
+		public boolean equals(Object obj) {
+			if (obj instanceof RepaintRunnable) {
+				return ((RepaintRunnable) obj).canvas == this.canvas;
+			}
+			return false;
+		}
+
+		@Override
+		public int hashCode() {
+			return canvas.hashCode();
+		}
 	}
 
 }

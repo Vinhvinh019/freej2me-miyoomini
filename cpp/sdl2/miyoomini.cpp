@@ -125,6 +125,7 @@ void sendKey(int key, bool pressed)
 	
 	
 	fwrite(&bytes, sizeof(Uint8), 5, stdout);
+	fflush(stdout);
 }
 
 void sendCommandToJava(unsigned char cmd_id, int value)

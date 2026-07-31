@@ -247,6 +247,7 @@ void sendKey(int key, bool pressed)
 	//std::cout<<"sendkey:"<<key<<" pressed:"<<pressed<<std::endl;
 	
 	fwrite(&bytes, sizeof(char), 5, stderr);
+	fflush(stderr);
 }
 
 void sendCommandToJava(unsigned char cmd_id, int value)

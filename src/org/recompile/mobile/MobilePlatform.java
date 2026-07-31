@@ -59,6 +59,7 @@ public class MobilePlatform {
 	public String gameFileDir = ".";
 
 	private int keyState = 0;
+	private int latchedKeyState = 0;
 
 	private int[] keyStateArr = new int[6];
 	private int s = 0;
@@ -228,7 +229,8 @@ public class MobilePlatform {
 		int ks = 0;
 
 		synchronized (this) {
-			ks = keyState;
+			ks = keyState | latchedKeyState;
+			latchedKeyState = 0;
 		}
 
 		return ks;
@@ -301,6 +303,7 @@ public class MobilePlatform {
 		synchronized (this) {
 			if (val == 1) {
 				keyState |= mask;
+				latchedKeyState |= mask;
 			} else {
 				keyState &= ~mask;
 			}
@@ -432,6 +435,7 @@ public class MobilePlatform {
 	public void clearKeyStates() {
 		synchronized (this) {
 			keyState = 0;
+			latchedKeyState = 0;
 			java.util.Arrays.fill(keyStateArr, 0);
 			s = 0;
 			e = 0;

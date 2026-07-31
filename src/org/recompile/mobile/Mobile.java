@@ -224,12 +224,19 @@ public class Mobile {
 	}
 
 	public static void sleep(long millis) throws InterruptedException {
-		Thread.sleep((long) (millis / timeState.speedMultiplier));
+		long t = (long) (millis / timeState.speedMultiplier);
+		if (millis > 0 && t == 0) {
+			t = 1;
+		}
+		Thread.sleep(t);
 	}
 
 	public static void sleep(long millis, int nanos) throws InterruptedException {
 		long totalNanos = millis * 1000000L + nanos;
 		long scaledNanos = (long) (totalNanos / timeState.speedMultiplier);
+		if (totalNanos > 0 && scaledNanos == 0) {
+			scaledNanos = 1L;
+		}
 		Thread.sleep(scaledNanos / 1000000L, (int) (scaledNanos % 1000000L));
 	}
 

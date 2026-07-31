@@ -134,6 +134,7 @@ void sendKey(int key, bool pressed)
 	//std::cout<<"sendkey:"<<key<<" pressed:"<<pressed<<std::endl;
 	
 	fwrite(&bytes, sizeof(char), 5, stderr);
+	fflush(stderr);
 }
 
 bool sendQuitEvent()

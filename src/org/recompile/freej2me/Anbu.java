@@ -69,6 +69,10 @@ public class Anbu {
 
 	private final boolean[] pressedKeys = new boolean[128];
 
+	private final java.util.concurrent.BlockingQueue<int[]> freeFrameBuffers = new java.util.concurrent.ArrayBlockingQueue<>(3);
+	private final java.util.concurrent.BlockingQueue<int[]> pendingFrameBuffers = new java.util.concurrent.ArrayBlockingQueue<>(1);
+	private Thread renderThread = null;
+
 	private final Runnable painter;
 
 	private long pretime = 0;
@@ -286,46 +290,12 @@ public class Anbu {
 						}
 					}
 					lastFrameSentRealTime = now;
-					long last = fps - (System.currentTimeMillis() - pretime);
-					if (last > 0) {
-						Thread.sleep(last);
+
+					int[] data = freeFrameBuffers.poll();
+					if (data == null || data.length != lcdWidth * lcdHeight) {
+						data = new int[lcdWidth * lcdHeight];
 					}
 
-					pretime = System.currentTimeMillis();
-					// System.out.println("cur time2：" + pretime);
-
-					/*
-					 * String output;
-					 * //System.out.println(">>>sdl interface err");
-					 * while (sdl.processErrorOutput.ready() && (output =
-					 * sdl.processErrorOutput.readLine()) != null) {
-					 * System.out.println(output);
-					 * }
-					 * //System.out.println("sdl interface err<<<");
-					 */
-
-					/*
-					 * while (au.processErrorOutput.ready() && (output =
-					 * au.processErrorOutput.readLine()) != null) {
-					 * System.out.println(output);
-					 * }
-					 */
-
-					// Send Frame to SDL interface
-
-					int[] data = new int[lcdWidth * lcdHeight];
-					byte[] frame = new byte[lcdWidth * lcdHeight * 2];
-
-					// Calculate FPS
-					long nowFpsTime = System.currentTimeMillis();
-					fpsCount++;
-					if (nowFpsTime - lastFpsMeasureTime >= 1000) {
-						currentFps = fpsCount;
-						fpsCount = 0;
-						lastFpsMeasureTime = nowFpsTime;
-					}
-
-					// Nếu có overlayText, vẽ lên LCD trước khi lấy RGB
 					try {
 						if (OverlayText.overlayText != null) {
 							java.awt.image.BufferedImage img = Mobile.getPlatform().getLCD();
@@ -347,19 +317,15 @@ public class Anbu {
 							int paddingX = 8;
 							int paddingY = 4;
 
-							// Draw background box
 							gg.setColor(new java.awt.Color(20, 20, 20, 190));
 							gg.fillRoundRect(x, y, textWidth + paddingX * 2, textHeight + paddingY * 2, 6, 6);
 
-							// Draw border
 							gg.setColor(new java.awt.Color(200, 200, 200, 200));
 							gg.drawRoundRect(x, y, textWidth + paddingX * 2, textHeight + paddingY * 2, 6, 6);
 
-							// Draw text shadow
 							gg.setColor(java.awt.Color.BLACK);
 							gg.drawString(text, x + paddingX + 1, y + paddingY + ascent + 1);
 
-							// Draw white text
 							gg.setColor(java.awt.Color.WHITE);
 							gg.drawString(text, x + paddingX, y + paddingY + ascent);
 
@@ -370,135 +336,12 @@ public class Anbu {
 
 					Mobile.getPlatform().getLCD().getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
 
-					if (showFpsPosition > 0) {
-						String fpsStr = "FPS:" + currentFps;
-						int actualWidth = fpsStr.length() * 6 - 1;
-						int x = 5;
-						int y = 5;
-						switch (showFpsPosition) {
-							case 1: // Top-Left
-								x = 5;
-								y = 5;
-								break;
-							case 2: // Top-Right
-								x = lcdWidth - actualWidth - 5;
-								y = 5;
-								break;
-							case 3: // Bottom-Left
-								x = 5;
-								y = lcdHeight - 7 - 5;
-								break;
-							case 4: // Bottom-Right
-								x = lcdWidth - actualWidth - 5;
-								y = lcdHeight - 7 - 5;
-								break;
-						}
-						PixelFontRenderer.drawFpsString(data, lcdWidth, lcdHeight, fpsStr, x, y);
-					}
-
-					// gc.drawImage(Mobile.getPlatform().getLCD(), 0, 0, lcdWidth, lcdHeight, null);
-					// int[] data=canvas.getRGB(0, 0, lcdWidth, lcdHeight, null, 0, lcdWidth);
-
-					if (showfps < 60) {
-						int index = useFlag * 144;
-						for (int i = 0; i < 12; i++) {
-							for (int j = 0; j < 12; j++) {
-								int val = keyPix[index + (i * 12) + j];
-								if (val == 0) {
-									data[(10 + i) * lcdWidth + (10 + j)] = 0xFF000000;
-								} else if (val == 1) {
-									data[(10 + i) * lcdWidth + (10 + j)] = 0xFF780078;
-								}
-							}
-						}
-						showfps += 1;
-					}
-
-					int W = lcdWidth;
-					int H = lcdHeight;
-					if (screenRotation == 0) {
-						for (int i = 0; i < data.length; i++) {
-							byte R = (byte) (data[i] >> 16);
-							byte G = (byte) (data[i] >> 8);
-							byte B = (byte) (data[i]);
-
-							R = (byte) (R >> 3);
-							G = (byte) (G >> 2);
-							B = (byte) (B >> 3);
-							short tmp = (short) (R << 11 & 0xF800
-									| G << 5 & 0x07E0
-									| B & 0x001f);
-
-							frame[2 * i] = (byte) (tmp & 0x00FF);
-							frame[2 * i + 1] = (byte) ((tmp >> 8) & 0x00FF);
-						}
-					} else {
-						for (int y = 0; y < H; y++) {
-							for (int x = 0; x < W; x++) {
-								int rgb = data[y * W + x];
-								byte R = (byte) (rgb >> 16);
-								byte G = (byte) (rgb >> 8);
-								byte B = (byte) (rgb);
-
-								R = (byte) (R >> 3);
-								G = (byte) (G >> 2);
-								B = (byte) (B >> 3);
-								short tmp = (short) (R << 11 & 0xF800
-										| G << 5 & 0x07E0
-										| B & 0x001f);
-
-								int dest_idx;
-								if (screenRotation == 1) {
-									dest_idx = x * H + (H - 1 - y);
-								} else if (screenRotation == 2) {
-									dest_idx = (H - 1 - y) * W + (W - 1 - x);
-								} else { // 3
-									dest_idx = (W - 1 - x) * H + y;
-								}
-
-								frame[2 * dest_idx] = (byte) (tmp & 0x00FF);
-								frame[2 * dest_idx + 1] = (byte) ((tmp >> 8) & 0x00FF);
-							}
-						}
-					}
-
-					try {
-						if (sdl.frame != null) {
-							sdl.frame.write(frame);
-							sdl.frame.flush();
-						} else if (!sdl.restarting) {
-							throw new java.io.IOException("SDL frame stream is null");
-						}
-					} catch (Exception e) {
-						if (!sdl.restarting) {
-							throw e;
-						}
-						System.out.println("Ignoring write failure during SDL restart: " + e.getMessage());
+					if (!pendingFrameBuffers.offer(data)) {
+						freeFrameBuffers.offer(data);
 					}
 
 				} catch (Exception e) {
-					System.out.println("Failed to write sdl_interface");
-					System.out.println(e.getMessage());
-
-					new Thread(new Runnable() {
-						@Override
-						public void run() {
-							// Mã thực thi bởi luồng
-							try {
-								Thread.sleep(1000); // Dừng 1 giây
-							} catch (InterruptedException e) {
-								e.printStackTrace();
-							}
-
-							System.exit(0);
-						}
-					}).start();
-
-					Mobile.destroy();
-					sdl.stop();
-					SdlMixerManager.shutdown();
-					System.exit(0);
-
+					System.out.println("Error in EDT painter loop: " + e.getMessage());
 				}
 			}
 		};
@@ -528,6 +371,145 @@ public class Anbu {
 		} else {
 			System.out.println("Couldn't load jar...");
 			System.exit(0);
+		}
+	}
+
+	private void processAndSendFrame(int[] data) {
+		try {
+			long last = fps - (System.currentTimeMillis() - pretime);
+			if (last > 0) {
+				Thread.sleep(last);
+			}
+			pretime = System.currentTimeMillis();
+
+			long nowFpsTime = System.currentTimeMillis();
+			fpsCount++;
+			if (nowFpsTime - lastFpsMeasureTime >= 1000) {
+				currentFps = fpsCount;
+				fpsCount = 0;
+				lastFpsMeasureTime = nowFpsTime;
+			}
+
+			if (showFpsPosition > 0) {
+				String fpsStr = "FPS:" + currentFps;
+				int actualWidth = fpsStr.length() * 6 - 1;
+				int x = 5;
+				int y = 5;
+				switch (showFpsPosition) {
+					case 1: // Top-Left
+						x = 5;
+						y = 5;
+						break;
+					case 2: // Top-Right
+						x = lcdWidth - actualWidth - 5;
+						y = 5;
+						break;
+					case 3: // Bottom-Left
+						x = 5;
+						y = lcdHeight - 7 - 5;
+						break;
+					case 4: // Bottom-Right
+						x = lcdWidth - actualWidth - 5;
+						y = lcdHeight - 7 - 5;
+						break;
+				}
+				PixelFontRenderer.drawFpsString(data, lcdWidth, lcdHeight, fpsStr, x, y);
+			}
+
+			if (showfps < 60) {
+				int index = useFlag * 144;
+				for (int i = 0; i < 12; i++) {
+					for (int j = 0; j < 12; j++) {
+						int val = keyPix[index + (i * 12) + j];
+						if (val == 0) {
+							data[(10 + i) * lcdWidth + (10 + j)] = 0xFF000000;
+						} else if (val == 1) {
+							data[(10 + i) * lcdWidth + (10 + j)] = 0xFF780078;
+						}
+					}
+				}
+				showfps += 1;
+			}
+
+			int W = lcdWidth;
+			int H = lcdHeight;
+			byte[] frameBytes = new byte[W * H * 2];
+			if (screenRotation == 0) {
+				for (int i = 0; i < data.length; i++) {
+					byte R = (byte) (data[i] >> 16);
+					byte G = (byte) (data[i] >> 8);
+					byte B = (byte) (data[i]);
+
+					R = (byte) (R >> 3);
+					G = (byte) (G >> 2);
+					B = (byte) (B >> 3);
+					short tmp = (short) (R << 11 & 0xF800
+							| G << 5 & 0x07E0
+							| B & 0x001f);
+
+					frameBytes[2 * i] = (byte) (tmp & 0x00FF);
+					frameBytes[2 * i + 1] = (byte) ((tmp >> 8) & 0x00FF);
+				}
+			} else {
+				for (int y = 0; y < H; y++) {
+					for (int x = 0; x < W; x++) {
+						int rgb = data[y * W + x];
+						byte R = (byte) (rgb >> 16);
+						byte G = (byte) (rgb >> 8);
+						byte B = (byte) (rgb);
+
+						R = (byte) (R >> 3);
+						G = (byte) (G >> 2);
+						B = (byte) (B >> 3);
+						short tmp = (short) (R << 11 & 0xF800
+								| G << 5 & 0x07E0
+								| B & 0x001f);
+
+						int dest_idx;
+						if (screenRotation == 1) {
+							dest_idx = x * H + (H - 1 - y);
+						} else if (screenRotation == 2) {
+							dest_idx = (H - 1 - y) * W + (W - 1 - x);
+						} else { // 3
+							dest_idx = (W - 1 - x) * H + y;
+						}
+
+						frameBytes[2 * dest_idx] = (byte) (tmp & 0x00FF);
+						frameBytes[2 * dest_idx + 1] = (byte) ((tmp >> 8) & 0x00FF);
+					}
+				}
+			}
+
+			if (sdl.frame != null) {
+				sdl.frame.write(frameBytes);
+				sdl.frame.flush();
+			} else if (!sdl.restarting) {
+				throw new java.io.IOException("SDL frame stream is null");
+			}
+		} catch (Exception e) {
+			if (!sdl.restarting) {
+				System.out.println("Failed to write sdl_interface");
+				System.out.println(e.getMessage());
+
+				new Thread(new Runnable() {
+					@Override
+					public void run() {
+						try {
+							Thread.sleep(1000);
+						} catch (InterruptedException ex) {
+							ex.printStackTrace();
+						}
+						System.exit(0);
+					}
+				}).start();
+
+				Mobile.destroy();
+				sdl.stop();
+				SdlMixerManager.shutdown();
+				System.exit(0);
+			} else {
+				System.out.println("Ignoring write failure during SDL restart: " + e.getMessage());
+			}
 		}
 	}
 
@@ -1105,6 +1087,34 @@ public class Anbu {
 				keytask = new SDLKeyTimerTask();
 				keytimer.schedule(keytask, 0, 5); // Làm mới 5 ms
 
+				freeFrameBuffers.clear();
+				pendingFrameBuffers.clear();
+				for (int i = 0; i < 3; i++) {
+					freeFrameBuffers.add(new int[lcdWidth * lcdHeight]);
+				}
+
+				renderThread = new Thread(new Runnable() {
+					public void run() {
+						try {
+							while (!Thread.currentThread().isInterrupted()) {
+								int[] data = pendingFrameBuffers.take();
+								try {
+									processAndSendFrame(data);
+								} finally {
+									freeFrameBuffers.offer(data);
+								}
+							}
+						} catch (InterruptedException e) {
+							// Thread interrupted, exit gracefully
+						} catch (Exception e) {
+							System.err.println("Error in render thread: " + e.getMessage());
+							e.printStackTrace();
+						}
+					}
+				}, "Anbu-RenderThread");
+				renderThread.setDaemon(true);
+				renderThread.start();
+
 			} catch (Exception e) {
 				System.out.println("Failed to start sdl_interface");
 				System.out.println(e.getMessage());
@@ -1114,6 +1124,15 @@ public class Anbu {
 
 		public void stop() {
 			keytimer.cancel();
+			if (renderThread != null) {
+				renderThread.interrupt();
+				try {
+					renderThread.join(500);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				renderThread = null;
+			}
 			if (proc != null) {
 				proc.destroy();
 				try {
@@ -1244,22 +1263,14 @@ public class Anbu {
 
 							if (din[0] % 2 == 0) {
 								// Key released
-								// System.out.println("keyReleased: " + Integer.toString(mobikey));
 								Mobile.getPlatform().keyReleased(mobikey);
 								pressedKeys[mobikeyN] = false;
-
-								// System.out.println("Phím nhả");
 							} else {
 								// Key pressed or repeated
 								if (pressedKeys[mobikeyN] == false) {
-									// System.out.println("keyPressed: " + Integer.toString(mobikey));
 									Mobile.getPlatform().keyPressed(mobikey);
-
-									// System.out.println("Phím nhấn");
 								} else {
-									// System.out.println("keyRepeated: " + Integer.toString(mobikey));
 									Mobile.getPlatform().keyRepeated(mobikey);
-									// System.out.println("Phím lặp");
 								}
 								pressedKeys[mobikeyN] = true;
 							}

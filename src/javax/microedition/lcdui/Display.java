@@ -68,7 +68,24 @@ public class Display
 
 	public void callSerially(Runnable r)
 	{
-		serialCalls.add(r);
+		synchronized (serialCalls)
+		{
+			if (r instanceof Canvas.RepaintRunnable)
+			{
+				int idx = serialCalls.indexOf(r);
+				if (idx != -1)
+				{
+					Canvas.RepaintRunnable existing = (Canvas.RepaintRunnable) serialCalls.get(idx);
+					existing.merge((Canvas.RepaintRunnable) r);
+					return;
+				}
+			}
+			else if (serialCalls.contains(r))
+			{
+				return;
+			}
+			serialCalls.add(r);
+		}
 	}
 	private class SerialCallTimerTask extends TimerTask
 	{

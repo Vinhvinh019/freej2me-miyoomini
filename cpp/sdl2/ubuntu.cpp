@@ -108,6 +108,7 @@ void sendKey(int key, bool pressed)
 	}
 	
 	fwrite(&bytes, sizeof(char), 5, stdout);
+	fflush(stdout);
 }
 
 bool sendQuitEvent()
