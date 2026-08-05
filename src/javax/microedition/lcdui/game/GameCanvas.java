@@ -64,7 +64,9 @@ public abstract class GameCanvas extends Canvas
 
 	public void flushGraphics(int x, int y, int width, int height)
 	{
-		Mobile.getPlatform().flushGraphics(platformImage, x, y, width, height);
+		if (Mobile.getActiveDisplay() != null && Mobile.getActiveDisplay().getCurrent() == this) {
+			Mobile.getPlatform().flushGraphics(platformImage, x, y, width, height);
+		}
 	}
 
 	public void flushGraphics()

@@ -168,10 +168,23 @@ public class Display
 	{
 		try
 		{
+			if (this == Mobile.getActiveDisplay()) {
+				if (next instanceof TextBox) {
+					if (org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
+						org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(true);
+					}
+				} else {
+					if (org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
+						org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(false);
+					}
+				}
+			}
 			next.showNotify();
 			current = next;
 			current.notifySetCurrent();
-			Mobile.getPlatform().flushGraphics(current.platformImage, 0,0, current.width, current.height);
+			if (this == Mobile.getActiveDisplay()) {
+				Mobile.getPlatform().flushGraphics(current.platformImage, 0,0, current.width, current.height);
+			}
 			//System.out.println("Set Current "+current.width+", "+current.height);
 		}
 		catch (Exception e)

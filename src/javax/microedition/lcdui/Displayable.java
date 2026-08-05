@@ -223,7 +223,7 @@ public abstract class Displayable
 				gc.drawString("Options", 3, height-17, Graphics.LEFT);
 		}
 
-		if(this.getDisplay().getCurrent() == this)
+		if(Mobile.getActiveDisplay() != null && Mobile.getActiveDisplay().getCurrent() == this)
 		{
 			Mobile.getPlatform().repaint(platformImage, 0, 0, width, height);
 		}
@@ -276,7 +276,7 @@ public abstract class Displayable
 		gc.drawString("Okay", 3, height-17, Graphics.LEFT);
 		gc.drawString("Back", width-3, height-17, Graphics.RIGHT);
 
-		if(this.getDisplay().getCurrent() == this)
+		if(Mobile.getActiveDisplay() != null && Mobile.getActiveDisplay().getCurrent() == this)
 		{
 			Mobile.getPlatform().repaint(platformImage, 0, 0, width, height);
 		}

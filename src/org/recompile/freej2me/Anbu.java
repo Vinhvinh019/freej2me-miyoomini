@@ -69,8 +69,12 @@ public class Anbu {
 
 	private final boolean[] pressedKeys = new boolean[128];
 
-	private final java.util.concurrent.BlockingQueue<int[]> freeFrameBuffers = new java.util.concurrent.ArrayBlockingQueue<>(3);
-	private final java.util.concurrent.BlockingQueue<int[]> pendingFrameBuffers = new java.util.concurrent.ArrayBlockingQueue<>(1);
+	public final VirtualKeyboard virtualKeyboard = new VirtualKeyboard();
+
+	private final java.util.concurrent.BlockingQueue<int[]> freeFrameBuffers = new java.util.concurrent.ArrayBlockingQueue<>(
+			3);
+	private final java.util.concurrent.BlockingQueue<int[]> pendingFrameBuffers = new java.util.concurrent.ArrayBlockingQueue<>(
+			1);
 	private Thread renderThread = null;
 
 	private final Runnable painter;
@@ -219,10 +223,10 @@ public class Anbu {
 			java.awt.Font tmpFont = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new File("./font.ttf"));
 
 			// Thiết lập kích thước phông chữ
-			globalFont = tmpFont.deriveFont(java.awt.Font.PLAIN, 16f); // 10f biểu thị kích thước 10
+			globalFont = tmpFont.deriveFont(java.awt.Font.PLAIN, 8f); // 10f biểu thị kích thước 10
 		} catch (Exception e) {
 			System.err.println("Tải file phông chữ thất bại, sử dụng phông mặc định: " + e.getMessage());
-			globalFont = new java.awt.Font("MiSans Normal", java.awt.Font.PLAIN, 10);
+			globalFont = new java.awt.Font("MiSans Normal", java.awt.Font.PLAIN, 8);
 		}
 		return globalFont;
 	}
@@ -298,7 +302,7 @@ public class Anbu {
 
 					try {
 						if (OverlayText.overlayText != null) {
-							java.awt.image.BufferedImage img = Mobile.getPlatform().getLCD();
+							java.awt.image.BufferedImage img = Mobile.getActivePlatform().getLCD();
 							java.awt.Graphics2D gg = img.createGraphics();
 							gg.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
 									java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -333,8 +337,18 @@ public class Anbu {
 						}
 					} catch (Exception ex) {
 					}
+					try {
+						if (virtualKeyboard.isActive()) {
+							java.awt.image.BufferedImage img = Mobile.getActivePlatform().getLCD();
+							java.awt.Graphics2D gg = img.createGraphics();
+							virtualKeyboard.draw(gg, lcdWidth, lcdHeight);
+							gg.dispose();
+						}
+					} catch (Exception ex) {
+						ex.printStackTrace();
+					}
 
-					Mobile.getPlatform().getLCD().getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
+					Mobile.getActivePlatform().getLCD().getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
 
 					if (!pendingFrameBuffers.offer(data)) {
 						freeFrameBuffers.offer(data);
@@ -591,7 +605,8 @@ public class Anbu {
 							}
 							try (java.io.FileOutputStream fos = new java.io.FileOutputStream(targetFile)) {
 								fos.write(iconData);
-								System.out.println("Saved raw icon bytes successfully to: " + targetFile.getAbsolutePath());
+								System.out.println(
+										"Saved raw icon bytes successfully to: " + targetFile.getAbsolutePath());
 							}
 						}
 					}
@@ -607,9 +622,11 @@ public class Anbu {
 					if (upscale > 1) {
 						int newWidth = width * upscale;
 						int newHeight = height * upscale;
-						java.awt.image.BufferedImage scaledImg = new java.awt.image.BufferedImage(newWidth, newHeight, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+						java.awt.image.BufferedImage scaledImg = new java.awt.image.BufferedImage(newWidth, newHeight,
+								java.awt.image.BufferedImage.TYPE_INT_ARGB);
 						java.awt.Graphics2D g2d = scaledImg.createGraphics();
-						g2d.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+						g2d.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+								java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
 						g2d.drawImage(img, 0, 0, newWidth, newHeight, null);
 						g2d.dispose();
 						img = scaledImg;
@@ -646,9 +663,9 @@ public class Anbu {
 			int rowSize = ((width * 3 + 3) / 4) * 4;
 			int pixelDataSize = rowSize * height;
 			int fileSize = 14 + 40 + pixelDataSize;
-			
+
 			byte[] header = new byte[54];
-			
+
 			// File Header
 			header[0] = 'B';
 			header[1] = 'M';
@@ -657,7 +674,7 @@ public class Anbu {
 			header[4] = (byte) ((fileSize >> 16) & 0xFF);
 			header[5] = (byte) ((fileSize >> 24) & 0xFF);
 			header[10] = 54;
-			
+
 			// Info Header
 			header[14] = 40;
 			header[18] = (byte) (width & 0xFF);
@@ -674,35 +691,35 @@ public class Anbu {
 			header[35] = (byte) ((pixelDataSize >> 8) & 0xFF);
 			header[36] = (byte) ((pixelDataSize >> 16) & 0xFF);
 			header[37] = (byte) ((pixelDataSize >> 24) & 0xFF);
-			
+
 			File parent = file.getParentFile();
 			if (parent != null && !parent.exists()) {
 				parent.mkdirs();
 			}
-			
+
 			try (java.io.FileOutputStream fos = new java.io.FileOutputStream(file)) {
 				fos.write(header);
-				
+
 				int[] pixels = new int[width * height];
 				img.getRGB(0, 0, width, height, pixels, 0, width);
-				
+
 				byte[] rowBuffer = new byte[rowSize];
 				for (int y = height - 1; y >= 0; y--) {
 					for (int x = 0; x < width; x++) {
 						int argb = pixels[y * width + x];
 						int a = (argb >> 24) & 0xFF;
-						
+
 						int offset = x * 3;
 						if (a < 128) {
 							// Transparent: write Magenta (R=255, G=0, B=255)
-							rowBuffer[offset] = (byte) 255;     // B
-							rowBuffer[offset + 1] = (byte) 0;   // G
+							rowBuffer[offset] = (byte) 255; // B
+							rowBuffer[offset + 1] = (byte) 0; // G
 							rowBuffer[offset + 2] = (byte) 255; // R
 						} else {
 							int r = (argb >> 16) & 0xFF;
 							int g = (argb >> 8) & 0xFF;
 							int b = argb & 0xFF;
-							
+
 							// Shift slightly if pixel is exactly Magenta to avoid transparent hole
 							if (r == 255 && g == 0 && b == 255) {
 								g = 1;
@@ -1190,6 +1207,25 @@ public class Anbu {
 										System.exit(0);
 										return;
 									}
+									if (code == 12) {
+										if (isPressed) {
+											virtualKeyboard.toggleActive();
+											forceRepaint();
+										}
+										continue keyReadLoop;
+									}
+									if (virtualKeyboard.isActive()) {
+										int softL = keyMap.getOrDefault("SoftL", 0);
+										int softR = keyMap.getOrDefault("SoftR", 0);
+										boolean isSoftKey = (softL != 0 && code == softL) || (softR != 0 && code == softR);
+										if (!isSoftKey) {
+											if (isPressed) {
+												virtualKeyboard.handleInput(code, keyMap);
+											}
+											continue keyReadLoop;
+										}
+										// SoftL/SoftR: fall through to normal key handling below
+									}
 									boolean justPressed = false;
 									if (!isPressed) {
 										// Key released
@@ -1320,6 +1356,11 @@ public class Anbu {
 			javax.microedition.lcdui.Displayable current = javax.microedition.lcdui.Display.display.getCurrent();
 			if (current instanceof javax.microedition.lcdui.Canvas) {
 				((javax.microedition.lcdui.Canvas) current).repaint();
+			} else {
+				if (org.recompile.mobile.Mobile.getPlatform() != null
+						&& org.recompile.mobile.Mobile.getPlatform().painter != null) {
+					org.recompile.mobile.Mobile.getPlatform().painter.run();
+				}
 			}
 		}
 	}
@@ -1462,7 +1503,8 @@ public class Anbu {
 									}
 								});
 								String targetJar = files[gameIdx].getAbsolutePath();
-								System.out.println("[Anbu] Launching new game from index " + gameIdx + ": " + targetJar);
+								System.out
+										.println("[Anbu] Launching new game from index " + gameIdx + ": " + targetJar);
 								org.recompile.mobile.Mobile.loadAndSwitchToJar(targetJar);
 							}
 						} catch (Exception ex) {

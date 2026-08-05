@@ -250,7 +250,7 @@ public abstract class Canvas extends Displayable {
 			graphics.reset();
 			paint(graphics);
 
-			if (Mobile.getDisplay().getCurrent() == this) {
+			if (Mobile.getActiveDisplay() != null && Mobile.getActiveDisplay().getCurrent() == this) {
 				if (repaintFullPending) {
 					repaintFullPending = false;
 					cx = 0;
