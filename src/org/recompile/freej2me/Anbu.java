@@ -337,16 +337,7 @@ public class Anbu {
 						}
 					} catch (Exception ex) {
 					}
-					try {
-						if (virtualKeyboard.isActive()) {
-							java.awt.image.BufferedImage img = Mobile.getActivePlatform().getLCD();
-							java.awt.Graphics2D gg = img.createGraphics();
-							virtualKeyboard.draw(gg, lcdWidth, lcdHeight);
-							gg.dispose();
-						}
-					} catch (Exception ex) {
-						ex.printStackTrace();
-					}
+						// Keyboard is now rendered by C++ SDL2 - no drawing here
 
 					Mobile.getActivePlatform().getLCD().getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
 
@@ -1214,18 +1205,6 @@ public class Anbu {
 										}
 										continue keyReadLoop;
 									}
-									if (virtualKeyboard.isActive()) {
-										int softL = keyMap.getOrDefault("SoftL", 0);
-										int softR = keyMap.getOrDefault("SoftR", 0);
-										boolean isSoftKey = (softL != 0 && code == softL) || (softR != 0 && code == softR);
-										if (!isSoftKey) {
-											if (isPressed) {
-												virtualKeyboard.handleInput(code, keyMap);
-											}
-											continue keyReadLoop;
-										}
-										// SoftL/SoftR: fall through to normal key handling below
-									}
 									boolean justPressed = false;
 									if (!isPressed) {
 										// Key released
@@ -1259,6 +1238,26 @@ public class Anbu {
 									int cmdId = din[1];
 									int cmdVal = ((din[2] & 0xFF) << 16) | ((din[3] & 0xFF) << 8) | (din[4] & 0xFF);
 									handleSdlCommand(cmdId, cmdVal);
+								}
+									return;
+								case 3: // Bàn phím ảo - ký tự (Keyboard Char, 0x30)
+								{
+									char kbChar = (char)(din[1] & 0xFF);
+									virtualKeyboard.insertChar(kbChar);
+								}
+									return;
+								case 4: // Bàn phím ảo - hành động (Keyboard Action, 0x40)
+								{
+									int kbAction = din[1] & 0xFF;
+									if (kbAction == 0) { // DEL
+										virtualKeyboard.deleteChar();
+									} else if (kbAction == 1) { // OK - close keyboard
+										virtualKeyboard.handleOK();
+									} else if (kbAction == 2) { // SHOW - C++ signals keyboard became active
+										virtualKeyboard.setActive(true);
+									} else if (kbAction == 3) { // HIDE - C++ signals keyboard closed
+										virtualKeyboard.setActive(false);
+									}
 								}
 									return;
 								case 1:// Chế độ cảm ứng (chạm)

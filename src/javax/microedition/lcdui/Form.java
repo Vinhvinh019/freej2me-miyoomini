@@ -79,6 +79,13 @@ public class Form extends Screen
 		Draw form, handle input
 	*/
 
+	public TextField getFocusedTextField() {
+		if (currentItem >= 0 && currentItem < items.size() && items.get(currentItem) instanceof TextField) {
+			return (TextField) items.get(currentItem);
+		}
+		return null;
+	}
+
 	public void keyPressed(int key)
 	{
 		if(listCommands==true)
@@ -88,6 +95,13 @@ public class Form extends Screen
 		}
 
 		if(items.size()<1) { return; }
+
+		// If virtual keyboard is active, ignore input (keyboard handles navigation)
+		if (org.recompile.freej2me.Anbu.instance != null
+				&& org.recompile.freej2me.Anbu.instance.virtualKeyboard != null
+				&& org.recompile.freej2me.Anbu.instance.virtualKeyboard.isActive()) {
+			return;
+		}
 
 		// Check if current focused item is a TextField
 		boolean focusedOnTextField = currentItem >= 0 && currentItem < items.size()
@@ -124,12 +138,6 @@ public class Form extends Screen
 		}
 		if (currentItem>=items.size()) { currentItem=0; }
 		if (currentItem<0) { currentItem = items.size()-1; }
-
-		// Deactivate keyboard when navigating away
-		boolean navigated = (key == Mobile.KEY_NUM2 || key == Mobile.KEY_NUM8 || key == Mobile.NOKIA_UP || key == Mobile.NOKIA_DOWN);
-		if (navigated && org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
-			org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(false);
-		}
 
 		render();
 	}
