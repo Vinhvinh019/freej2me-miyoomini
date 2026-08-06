@@ -88,6 +88,31 @@ public class Form extends Screen
 		}
 
 		if(items.size()<1) { return; }
+
+		// Check if current focused item is a TextField
+		boolean focusedOnTextField = currentItem >= 0 && currentItem < items.size()
+				&& items.get(currentItem) instanceof TextField;
+
+		if (key == Mobile.NOKIA_SOFT3 || key == Mobile.KEY_NUM5) {
+			if (focusedOnTextField) {
+				// Open keyboard for editing instead of submitting
+				if (org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
+					Mobile.setTextField((TextField) items.get(currentItem));
+					org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(true);
+				}
+			} else if (currentItem >= 0 && currentItem < items.size() && items.get(currentItem) instanceof ChoiceGroup) {
+				ChoiceGroup cg = (ChoiceGroup) items.get(currentItem);
+				int next = (cg.getSelectedIndex() + 1) % cg.size();
+				cg.setSelectedIndex(next, true);
+				if (listener != null) { listener.itemStateChanged(cg); }
+			} else {
+				if (key == Mobile.NOKIA_SOFT3) { doDefaultCommand(); }
+				else { doDefaultCommand(); }
+			}
+			render();
+			return;
+		}
+
 		switch(key)
 		{
 			case Mobile.KEY_NUM2: currentItem--; break;
@@ -96,11 +121,16 @@ public class Form extends Screen
 			case Mobile.NOKIA_DOWN: currentItem++; break;
 			case Mobile.NOKIA_SOFT1: doLeftCommand(); break;
 			case Mobile.NOKIA_SOFT2: doRightCommand(); break;
-			case Mobile.NOKIA_SOFT3: doDefaultCommand(); break;
-			case Mobile.KEY_NUM5: doDefaultCommand(); break;
 		}
 		if (currentItem>=items.size()) { currentItem=0; }
 		if (currentItem<0) { currentItem = items.size()-1; }
+
+		// Deactivate keyboard when navigating away
+		boolean navigated = (key == Mobile.KEY_NUM2 || key == Mobile.KEY_NUM8 || key == Mobile.NOKIA_UP || key == Mobile.NOKIA_DOWN);
+		if (navigated && org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
+			org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(false);
+		}
+
 		render();
 	}
 

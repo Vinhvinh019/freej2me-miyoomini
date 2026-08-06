@@ -118,21 +118,30 @@ public abstract class Displayable
 	public void renderItems()
 	{
 		PlatformGraphics gc = platformImage.getGraphics();
+
+		// Limit draw area to top half when virtual keyboard is active
+		boolean kbActive = org.recompile.freej2me.Anbu.instance != null
+				&& org.recompile.freej2me.Anbu.instance.virtualKeyboard != null
+				&& org.recompile.freej2me.Anbu.instance.virtualKeyboard.isActive();
+		int renderHeight = kbActive ? height / 2 : height;
+
 		// Draw Background:
 		gc.setColor(0xFFFFFF);
-		gc.fillRect(0,0,width,height);
+		gc.fillRect(0, 0, width, renderHeight);
 		gc.setColor(0x000000);
 		
 		// Draw Title:
 		gc.drawString(title, width/2, 2, Graphics.HCENTER);
 		gc.drawLine(0, 20, width, 20);
-		gc.drawLine(0, height-20, width, height-20);
+		if (!kbActive) {
+			gc.drawLine(0, height-20, width, height-20);
+		}
 
 		if(items.size()>0)
 		{
 			if(currentItem<0) { currentItem = 0; }
 			// Draw list items //
-			int ah = height - 50; // allowed height
+			int ah = renderHeight - 50; // allowed height
 			int max = (int)Math.floor(ah / 20); // max items per page
 			if(items.size()<max) { max = items.size(); }
 		
@@ -163,8 +172,7 @@ public abstract class Displayable
 					if(!(items.get(i).getLabel().isEmpty()))
 					{
 						gc.drawString(items.get(i).getLabel()+":", 10, y, Graphics.LEFT);
-						System.out.println("item: "+i+" label:"+items.get(i).getLabel());
-						y+=20;//防止label和text位置重叠
+						y+=20;
 					}
 					//此时文字都是红色的
 					if(items.get(i) instanceof TextField)
@@ -179,6 +187,17 @@ public abstract class Displayable
 					{
 						gc.drawImage(((ImageItem)items.get(i)).getImage(), width/2, y, Graphics.HCENTER);
 					}
+					if(items.get(i) instanceof ChoiceGroup)
+					{
+						ChoiceGroup cg = (ChoiceGroup)items.get(i);
+						for(int ci=0; ci<cg.size(); ci++)
+						{
+							String marker = cg.isSelected(ci) ? "(*) " : "( ) ";
+							gc.drawString(marker + cg.getString(ci), 10, y, Graphics.LEFT);
+							y+=16;
+						}
+						y-=16; // undo last increment, handled below
+					}
 					y+=20;
 					gc.setColor(0x000000);//恢复文字为白色
 					continue;
@@ -187,8 +206,7 @@ public abstract class Displayable
 				if(!(items.get(i).getLabel().isEmpty()))
 				{
 					gc.drawString(items.get(i).getLabel()+":", 10, y, Graphics.LEFT);
-					System.out.println("item: "+i+" label:"+items.get(i).getLabel());
-					y+=20;//防止label和text位置重叠
+					y+=20;
 				}
 				
 				//gc.setColor(0x000000);
@@ -204,28 +222,41 @@ public abstract class Displayable
 				{
 					gc.drawImage(((ImageItem)items.get(i)).getImage(), width/2, y, Graphics.HCENTER);
 				}
+				if(items.get(i) instanceof ChoiceGroup)
+				{
+					ChoiceGroup cg = (ChoiceGroup)items.get(i);
+					for(int ci=0; ci<cg.size(); ci++)
+					{
+						String marker = cg.isSelected(ci) ? "(*) " : "( ) ";
+						gc.drawString(marker + cg.getString(ci), 10, y, Graphics.LEFT);
+						y+=16;
+					}
+					y-=16; // undo last increment, handled below
+				}
 				y+=20;
 			}
 		}
-		// Draw Commands
-		switch(commands.size())
-		{
-			case 0: break;
-			case 1:
-				gc.drawString(commands.get(0).getLabel(), 3, height-17, Graphics.LEFT);
-				gc.drawString(""+(currentItem+1)+" of "+items.size(), width-3, height-17, Graphics.RIGHT);
-				break;
-			case 2:
-				gc.drawString(commands.get(0).getLabel(), 3, height-17, Graphics.LEFT);
-				gc.drawString(commands.get(1).getLabel(), width-3, height-17, Graphics.RIGHT);
-				break;
-			default:
-				gc.drawString("Options", 3, height-17, Graphics.LEFT);
+		// Draw Commands (only when keyboard is not covering bottom)
+		if (!kbActive) {
+			switch(commands.size())
+			{
+				case 0: break;
+				case 1:
+					gc.drawString(commands.get(0).getLabel(), 3, height-17, Graphics.LEFT);
+					gc.drawString(""+(currentItem+1)+" of "+items.size(), width-3, height-17, Graphics.RIGHT);
+					break;
+				case 2:
+					gc.drawString(commands.get(0).getLabel(), 3, height-17, Graphics.LEFT);
+					gc.drawString(commands.get(1).getLabel(), width-3, height-17, Graphics.RIGHT);
+					break;
+				default:
+					gc.drawString("Options", 3, height-17, Graphics.LEFT);
+			}
 		}
 
 		if(Mobile.getActiveDisplay() != null && Mobile.getActiveDisplay().getCurrent() == this)
 		{
-			Mobile.getPlatform().repaint(platformImage, 0, 0, width, height);
+			Mobile.getPlatform().repaint(platformImage, 0, 0, width, renderHeight);
 		}
 	}
 

@@ -165,7 +165,7 @@ public class VirtualKeyboard {
 			insertChar(' ');
 		} else if (keyText.equals("OK")) {
 			active = false;
-			final javax.microedition.lcdui.Display disp = Mobile.getDisplay();
+			final javax.microedition.lcdui.Display disp = Mobile.getActiveDisplay();
 			if (disp != null) {
 				disp.callSerially(new Runnable() {
 					public void run() {
@@ -173,6 +173,9 @@ public class VirtualKeyboard {
 						if (current instanceof javax.microedition.lcdui.TextBox) {
 							javax.microedition.lcdui.TextBox box = (javax.microedition.lcdui.TextBox) current;
 							box.keyPressed(org.recompile.mobile.Mobile.NOKIA_SOFT1);
+						} else if (current instanceof javax.microedition.lcdui.Form) {
+							// Re-render Form now that keyboard is closed (full screen)
+							current.notifySetCurrent();
 						}
 					}
 				});
@@ -185,7 +188,7 @@ public class VirtualKeyboard {
 	}
 
 	private void insertChar(final char c) {
-		final javax.microedition.lcdui.Display disp = Mobile.getDisplay();
+		final javax.microedition.lcdui.Display disp = Mobile.getActiveDisplay();
 		if (disp != null) {
 			disp.callSerially(new Runnable() {
 				public void run() {
@@ -198,6 +201,7 @@ public class VirtualKeyboard {
 							if (form.listener != null) {
 								form.listener.itemStateChanged(tf);
 							}
+							form.notifySetCurrent(); // re-render Form to show updated text
 						}
 					} else {
 						javax.microedition.lcdui.Displayable current = disp.getCurrent();
@@ -214,7 +218,7 @@ public class VirtualKeyboard {
 	}
 
 	private void deleteChar() {
-		final javax.microedition.lcdui.Display disp = Mobile.getDisplay();
+		final javax.microedition.lcdui.Display disp = Mobile.getActiveDisplay();
 		if (disp != null) {
 			disp.callSerially(new Runnable() {
 				public void run() {
@@ -227,6 +231,7 @@ public class VirtualKeyboard {
 							if (form.listener != null) {
 								form.listener.itemStateChanged(tf);
 							}
+							form.notifySetCurrent(); // re-render Form to show updated text
 						}
 					} else {
 						javax.microedition.lcdui.Displayable current = disp.getCurrent();

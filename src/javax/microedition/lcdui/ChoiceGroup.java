@@ -33,6 +33,10 @@ public class ChoiceGroup extends Item implements Choice
 
 	private int fitPolicy;
 
+	private int selectedIndex = 0;
+
+	public String getLabel() { return label != null ? label : ""; }
+
 	public ChoiceGroup(String choiceLabel, int choiceType)
 	{
 		label = choiceLabel;
@@ -75,7 +79,11 @@ public class ChoiceGroup extends Item implements Choice
 		}
 	}
 
-	public int append(String stringPart, Image imagePart) { return strings.size(); }
+	public int append(String stringPart, Image imagePart) {
+		strings.add(stringPart);
+		images.add(imagePart);
+		return strings.size() - 1;
+	}
 
 	public void delete(int itemNum) { strings.remove(itemNum); images.remove(itemNum); }
 
@@ -87,9 +95,14 @@ public class ChoiceGroup extends Item implements Choice
 
 	public Image getImage(int elementNum) { return images.get(elementNum); }
 
-	public int getSelectedFlags(boolean[] selectedArray) { return 1; }
+	public int getSelectedFlags(boolean[] selectedArray) {
+		for (int i = 0; i < selectedArray.length && i < strings.size(); i++) {
+			selectedArray[i] = (i == selectedIndex);
+		}
+		return selectedIndex;
+	}
 
-  	public int getSelectedIndex() { return 1; }
+  	public int getSelectedIndex() { return selectedIndex; }
 
 	public String getString(int elementNum) { return strings.get(elementNum); }
 
@@ -99,7 +112,7 @@ public class ChoiceGroup extends Item implements Choice
 		images.add(elementNum, imagePart);
 	}
 
-  	public boolean isSelected(int elementNum) { return false; }
+  	public boolean isSelected(int elementNum) { return elementNum == selectedIndex; }
 
   	public void set(int elementNum, String stringPart, Image imagePart)
 	{
@@ -111,9 +124,15 @@ public class ChoiceGroup extends Item implements Choice
 
 	public void setFont(int itemNum, Font font) { }
 
-  	public void setSelectedFlags(boolean[] selectedArray) { }
+	public void setSelectedFlags(boolean[] selectedArray) {
+		for (int i = 0; i < selectedArray.length && i < strings.size(); i++) {
+			if (selectedArray[i]) { selectedIndex = i; break; }
+		}
+	}
 
-  	public void setSelectedIndex(int elementNum, boolean selected) { }
+  	public void setSelectedIndex(int elementNum, boolean selected) {
+		if (selected) { selectedIndex = elementNum; }
+	}
 
 	public int size() { return strings.size(); }
 

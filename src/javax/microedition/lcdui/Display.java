@@ -169,14 +169,9 @@ public class Display
 		try
 		{
 			if (this == Mobile.getActiveDisplay()) {
-				if (next instanceof TextBox) {
-					if (org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
-						org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(true);
-					}
-				} else {
-					if (org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
-						org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(false);
-					}
+				boolean shouldShowKeyboard = (next instanceof TextBox);
+				if (org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
+					org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(shouldShowKeyboard);
 				}
 			}
 			next.showNotify();
