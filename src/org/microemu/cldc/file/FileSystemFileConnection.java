@@ -82,52 +82,60 @@ public class FileSystemFileConnection implements FileConnection {
 	private OutputStream openedOutputStream;
 
 	FileSystemFileConnection(String url) throws IOException {
-		// <host>/<path>
-		try{
-			
-			URI uri = new URI(url);
-			host = uri.getHost();
-			if (host == null) {
-				//throw new IOException("Invalid connection specifier: " + url);
-			}
-			String path = uri.getPath();
-			if (path == null || path.trim().length() == 0 || path.charAt(0) != DIR_SEP)
-			{
-				throw new IOException("Invalid connection specifier: " + url);
-			}
-			path = path.substring(1);
-		
-			root = getRoot(path);
-			if (root == null) throw new IllegalArgumentException("Root is not specified: " + url);
-			path = path.substring(root.length());
-			String fsRootPath = getFsRoot();
-			if (path.length() == 0) {
-				file = new File(fsRootPath);
-				this.path = "";
-				name = "";
-				return;
-			}
-			file = new File(fsRootPath, path);
-			int nameSeparator = path.lastIndexOf(DIR_SEP, path.length() - 2);
-			if (nameSeparator == -1) {
-				name = path;
-				this.path = "";
-			} else {
-				name = path.substring(nameSeparator + 1);
-				this.path = path.substring(0, path.length() - name.length());
-			}
-			if (!name.endsWith(DIR_SEP_STR) && file.isDirectory()) {
-				name += DIR_SEP;
-			}
-		}
-		catch(URISyntaxException e)
-		{
-			//host=null;
-			//root=null;
+		if (url == null || !url.toLowerCase().startsWith("file://")) {
 			throw new IllegalArgumentException("Host and Root path is not specified: " + url);
 		}
-		
-		
+
+		String spec = url.substring(7).replace('\\', '/');
+		try {
+			spec = java.net.URLDecoder.decode(spec, "UTF-8");
+		} catch (Exception ignored) {}
+
+		while (spec.startsWith("/")) {
+			spec = spec.substring(1);
+		}
+
+		String hostVal = null;
+		if (spec.toLowerCase().startsWith("localhost/")) {
+			hostVal = "localhost";
+			spec = spec.substring("localhost/".length());
+		} else if (spec.toLowerCase().startsWith("127.0.0.1/")) {
+			hostVal = "127.0.0.1";
+			spec = spec.substring("127.0.0.1/".length());
+		}
+		this.host = hostVal;
+
+		root = getRoot(spec);
+		if (root == null) {
+			throw new IllegalArgumentException("Host and Root path is not specified: " + url);
+		}
+
+		if (spec.length() <= root.length()) {
+			spec = "";
+		} else {
+			spec = spec.substring(root.length());
+		}
+
+		String fsRootPath = getFsRoot();
+		if (spec.length() == 0) {
+			file = new File(fsRootPath);
+			this.path = "";
+			name = "";
+			return;
+		}
+
+		file = new File(fsRootPath, spec);
+		int nameSeparator = spec.lastIndexOf(DIR_SEP, spec.length() - 2);
+		if (nameSeparator == -1) {
+			name = spec;
+			this.path = "";
+		} else {
+			name = spec.substring(nameSeparator + 1);
+			this.path = spec.substring(0, spec.length() - name.length());
+		}
+		if (!name.endsWith(DIR_SEP_STR) && file.isDirectory()) {
+			name += DIR_SEP;
+		}
 	}
 
 	private String getFsRoot() {
@@ -142,6 +150,9 @@ public class FileSystemFileConnection implements FileConnection {
 	private static String getRoot(String path) {
 		for (String root : FC_ROOTS) {
 			if (path.toLowerCase().startsWith(root.toLowerCase()))
+				return root;
+			String rootNoSlash = root.endsWith("/") ? root.substring(0, root.length() - 1) : root;
+			if (path.equalsIgnoreCase(rootNoSlash))
 				return root;
 		}
 		int separator = path.indexOf(DIR_SEP);
@@ -189,6 +200,10 @@ public class FileSystemFileConnection implements FileConnection {
 		}
 		if (file.exists()) {
 			throw new IOException("File already exists  " + file.getAbsolutePath());
+		}
+		File parent = file.getParentFile();
+		if (parent != null && !parent.exists()) {
+			parent.mkdirs();
 		}
 		if (!file.createNewFile()) {
 			throw new IOException("Can't create file: " + file.getAbsolutePath());
@@ -411,6 +426,11 @@ public class FileSystemFileConnection implements FileConnection {
 		// OutputStream from a StreamConnection causes an IOException.
 		if (this.openedOutputStream != null) {
 			throw new IOException("OutputStream already opened");
+		}
+
+		File parent = file.getParentFile();
+		if (parent != null && !parent.exists()) {
+			parent.mkdirs();
 		}
 
 		// TODO: 14.12.2020 unclear: should the existing file be truncated if the write hasn't reached the end

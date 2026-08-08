@@ -18,12 +18,12 @@ package javax.microedition.lcdui;
 
 import java.util.ArrayList;
 
+import org.recompile.freej2me.Anbu;
 import org.recompile.mobile.Mobile;
 import org.recompile.mobile.PlatformImage;
 import org.recompile.mobile.PlatformGraphics;
 
-public abstract class Displayable
-{
+public abstract class Displayable {
 
 	public PlatformImage platformImage;
 
@@ -32,7 +32,7 @@ public abstract class Displayable
 	public int height = 0;
 
 	public boolean fullScreen = false;
-	
+
 	protected String title = "";
 
 	protected ArrayList<Command> commands = new ArrayList<Command>();
@@ -42,81 +42,109 @@ public abstract class Displayable
 	protected CommandListener commandlistener;
 
 	protected boolean listCommands = false;
-	
+
 	protected int currentCommand = 0;
 
 	protected int currentItem = -1;
 
 	public Ticker ticker;
 
-	public Displayable()
-	{
+	public Displayable() {
 		width = Mobile.getPlatform().lcdWidth;
 		height = Mobile.getPlatform().lcdHeight;
 	}
 
-	public void addCommand(Command cmd)
-	{ 
-		try
-		{
+	public void addCommand(Command cmd) {
+		try {
 			commands.add(cmd);
-		}
-		catch (Exception e)
-		{
-			System.out.println("Problem Adding Command: "+e.getMessage());
+		} catch (Exception e) {
+			System.out.println("Problem Adding Command: " + e.getMessage());
 		}
 	}
 
-	public void removeCommand(Command cmd) { commands.remove(cmd); }
-	
-	public int getWidth() { return width; }
+	public void removeCommand(Command cmd) {
+		commands.remove(cmd);
+	}
 
-	public int getHeight() { return height; }
-	
-	public String getTitle() { return title; }
+	public int getWidth() {
+		return width;
+	}
 
-	public void setTitle(String text) { title = text; }        
+	public int getHeight() {
+		return height;
+	}
 
-	public boolean isShown() { return true; }
+	public String getTitle() {
+		return title;
+	}
 
-	public Ticker getTicker() { return ticker; }
+	public void setTitle(String text) {
+		title = text;
+	}
 
-	public void setTicker(Ticker tick) { ticker = tick; }
-	
-	public void setCommandListener(CommandListener listener) { commandlistener = listener; }
+	public boolean isShown() {
+		return true;
+	}
 
-	protected void sizeChanged(int width, int height) { }
+	public Ticker getTicker() {
+		return ticker;
+	}
 
-	public Display getDisplay() { return Mobile.getDisplay(); }
+	public void setTicker(Ticker tick) {
+		ticker = tick;
+	}
 
-	public ArrayList<Command> getCommands() { return commands; }
+	public void setCommandListener(CommandListener listener) {
+		commandlistener = listener;
+	}
 
+	protected void sizeChanged(int width, int height) {
+	}
 
-	public void keyPressed(int key) { }
-	public void keyReleased(int key) { }
-	public void keyRepeated(int key) { }
-	public void pointerDragged(int x, int y) { }
-	public void pointerPressed(int x, int y) { }
-	public void pointerReleased(int x, int y) { }
-	public void showNotify() { }
-	public void hideNotify() { }
+	public Display getDisplay() {
+		return Mobile.getDisplay();
+	}
 
-	public void notifySetCurrent() { }
+	public ArrayList<Command> getCommands() {
+		return commands;
+	}
 
-	protected void render()
-	{
-		if(listCommands==true)
-		{
+	public void keyPressed(int key) {
+	}
+
+	public void keyReleased(int key) {
+	}
+
+	public void keyRepeated(int key) {
+	}
+
+	public void pointerDragged(int x, int y) {
+	}
+
+	public void pointerPressed(int x, int y) {
+	}
+
+	public void pointerReleased(int x, int y) {
+	}
+
+	public void showNotify() {
+	}
+
+	public void hideNotify() {
+	}
+
+	public void notifySetCurrent() {
+	}
+
+	protected void render() {
+		if (listCommands == true) {
 			renderCommands();
-		}
-		else
-		{
+		} else {
 			renderItems();
 		}
 	}
 
-	public void renderItems()
-	{
+	public void renderItems() {
 		PlatformGraphics gc = platformImage.getGraphics();
 
 		// Limit draw area to top half when virtual keyboard is active
@@ -129,260 +157,267 @@ public abstract class Displayable
 		gc.setColor(0xFFFFFF);
 		gc.fillRect(0, 0, width, renderHeight);
 		gc.setColor(0x000000);
-		
+
 		// Draw Title:
-		gc.drawString(title, width/2, 2, Graphics.HCENTER);
+		gc.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_SMALL));
+		gc.drawString(title, width / 2, 2, Graphics.HCENTER);
 		gc.drawLine(0, 20, width, 20);
 		if (!kbActive) {
-			gc.drawLine(0, height-20, width, height-20);
+			gc.drawLine(0, height - 20, width, height - 20);
 		}
 
-		if(items.size()>0)
-		{
-			if(currentItem<0) { currentItem = 0; }
+		// Set font for Form Items
+		gc.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+
+		if (items.size() > 0) {
+			if (currentItem < 0) {
+				currentItem = 0;
+			}
 			// Draw list items //
 			int ah = renderHeight - 50; // allowed height
-			int max = (int)Math.floor(ah / 20); // max items per page
-			if(items.size()<max) { max = items.size(); }
-		
+			int max = (int) Math.floor(ah / 20); // max items per page
+			if (items.size() < max) {
+				max = items.size();
+			}
+
 			int page = 0;
-			page = (int)Math.floor(currentItem/max); // current page
+			page = (int) Math.floor(currentItem / max); // current page
 			int first = page * max; // first item to show
 			int last = first + max - 1;
 
-			if(last>=items.size()) { last = items.size()-1; }
-			
+			if (last >= items.size()) {
+				last = items.size() - 1;
+			}
+
 			int y = 25;
-			for(int i=first; i<=last; i++)
-			{	
-				if(currentItem == i)
-				{
-					gc.fillRect(0,y,width,20);//选中后label为黑底红字
+			for (int i = first; i <= last; i++) {
+				if (currentItem == i) {
+					gc.fillRect(0, y, width, 20);// 选中后label为黑底红字
 					gc.setColor(0xF60808);
-					
-					if(items.get(i) instanceof TextField)
-					{
-						Mobile.setTextField(((TextField)items.get(i)));
+
+					if (items.get(i) instanceof TextField) {
+						Mobile.setTextField(((TextField) items.get(i)));
+					} else {
+						Mobile.setTextField(null);
 					}
-					else
-					{
-						Mobile.setTextField(null); 
+
+					if (!(items.get(i).getLabel().isEmpty())) {
+						gc.drawString(items.get(i).getLabel() + ":", 10, y, Graphics.LEFT);
+						y += 20;
 					}
-					
-					if(!(items.get(i).getLabel().isEmpty()))
-					{
-						gc.drawString(items.get(i).getLabel()+":", 10, y, Graphics.LEFT);
-						y+=20;
+					// 此时文字都是红色的
+					if (items.get(i) instanceof TextField) {
+						gc.drawString(((TextField) items.get(i)).getString(), width / 2, y, Graphics.HCENTER);
 					}
-					//此时文字都是红色的
-					if(items.get(i) instanceof TextField)
-					{
-						gc.drawString(((TextField)items.get(i)).getString(), width/2, y, Graphics.HCENTER);
+					if (items.get(i) instanceof StringItem) {
+						gc.drawString(((StringItem) items.get(i)).getText(), width / 2, y, Graphics.HCENTER);
 					}
-					if(items.get(i) instanceof StringItem)
-					{
-						gc.drawString(((StringItem)items.get(i)).getText(), width/2, y, Graphics.HCENTER);
+					if (items.get(i) instanceof ImageItem) {
+						gc.drawImage(((ImageItem) items.get(i)).getImage(), width / 2, y, Graphics.HCENTER);
 					}
-					if(items.get(i) instanceof ImageItem)
-					{
-						gc.drawImage(((ImageItem)items.get(i)).getImage(), width/2, y, Graphics.HCENTER);
-					}
-					if(items.get(i) instanceof ChoiceGroup)
-					{
-						ChoiceGroup cg = (ChoiceGroup)items.get(i);
-						for(int ci=0; ci<cg.size(); ci++)
-						{
-							String marker = cg.isSelected(ci) ? "(*) " : "( ) ";
-							gc.drawString(marker + cg.getString(ci), 10, y, Graphics.LEFT);
-							y+=16;
+					if (items.get(i) instanceof ChoiceGroup) {
+						ChoiceGroup cg = (ChoiceGroup) items.get(i);
+						if (cg.getLabel() != null && !cg.getLabel().isEmpty()) {
+							gc.drawString(cg.getLabel(), 10, y, Graphics.LEFT);
+							y += 16;
 						}
-						y-=16; // undo last increment, handled below
+						for (int ci = 0; ci < cg.size(); ci++) {
+							String marker = cg.isSelected(ci) ? "(*) " : "(  ) ";
+							gc.drawString(marker + cg.getString(ci), 10, y, Graphics.LEFT);
+							y += 16;
+						}
+						y -= 16; // undo last increment, handled below
 					}
-					y+=20;
-					gc.setColor(0x000000);//恢复文字为白色
+					y += 20;
+					gc.setColor(0x000000);// 恢复文字为白色
 					continue;
 				}
-				
-				if(!(items.get(i).getLabel().isEmpty()))
-				{
-					gc.drawString(items.get(i).getLabel()+":", 10, y, Graphics.LEFT);
-					y+=20;
+
+				if (!(items.get(i).getLabel().isEmpty())) {
+					gc.drawString(items.get(i).getLabel() + ":", 10, y, Graphics.LEFT);
+					y += 20;
 				}
-				
-				//gc.setColor(0x000000);
-				if(items.get(i) instanceof TextField)
-				{
-					gc.drawString(((TextField)items.get(i)).getString(), width/2, y, Graphics.HCENTER);
+
+				// gc.setColor(0x000000);
+				if (items.get(i) instanceof TextField) {
+					gc.drawString(((TextField) items.get(i)).getString(), width / 2, y, Graphics.HCENTER);
 				}
-				if(items.get(i) instanceof StringItem)
-				{
-					gc.drawString(((StringItem)items.get(i)).getText(), width/2, y, Graphics.HCENTER);
+				if (items.get(i) instanceof StringItem) {
+					gc.drawString(((StringItem) items.get(i)).getText(), width / 2, y, Graphics.HCENTER);
 				}
-				if(items.get(i) instanceof ImageItem)
-				{
-					gc.drawImage(((ImageItem)items.get(i)).getImage(), width/2, y, Graphics.HCENTER);
+				if (items.get(i) instanceof ImageItem) {
+					gc.drawImage(((ImageItem) items.get(i)).getImage(), width / 2, y, Graphics.HCENTER);
 				}
-				if(items.get(i) instanceof ChoiceGroup)
-				{
-					ChoiceGroup cg = (ChoiceGroup)items.get(i);
-					for(int ci=0; ci<cg.size(); ci++)
-					{
-						String marker = cg.isSelected(ci) ? "(*) " : "( ) ";
-						gc.drawString(marker + cg.getString(ci), 10, y, Graphics.LEFT);
-						y+=16;
+				if (items.get(i) instanceof ChoiceGroup) {
+					ChoiceGroup cg = (ChoiceGroup) items.get(i);
+					if (cg.getLabel() != null && !cg.getLabel().isEmpty()) {
+						gc.drawString(cg.getLabel(), 10, y, Graphics.LEFT);
+						y += 16;
 					}
-					y-=16; // undo last increment, handled below
+
+					for (int ci = 0; ci < cg.size(); ci++) {
+						String marker = cg.isSelected(ci) ? "(*) " : "(  ) ";
+						gc.drawString(marker + cg.getString(ci), 10, y, Graphics.LEFT);
+						y += 16;
+					}
+					y -= 16; // undo last increment, handled below
 				}
-				y+=20;
+				y += 20;
 			}
 		}
 		// Draw Commands (only when keyboard is not covering bottom)
 		if (!kbActive) {
-			switch(commands.size())
-			{
-				case 0: break;
+			gc.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_SMALL));
+			switch (commands.size()) {
+				case 0:
+					break;
 				case 1:
-					gc.drawString(commands.get(0).getLabel(), 3, height-17, Graphics.LEFT);
-					gc.drawString(""+(currentItem+1)+" of "+items.size(), width-3, height-17, Graphics.RIGHT);
+					gc.drawString(commands.get(0).getLabel(), 3, height - 17, Graphics.LEFT);
+					gc.drawString("" + (currentItem + 1) + " of " + items.size(), width - 3, height - 17,
+							Graphics.RIGHT);
 					break;
 				case 2:
-					gc.drawString(commands.get(0).getLabel(), 3, height-17, Graphics.LEFT);
-					gc.drawString(commands.get(1).getLabel(), width-3, height-17, Graphics.RIGHT);
+					gc.drawString(commands.get(0).getLabel(), 3, height - 17, Graphics.LEFT);
+					gc.drawString(commands.get(1).getLabel(), width - 3, height - 17, Graphics.RIGHT);
 					break;
 				default:
-					gc.drawString("Options", 3, height-17, Graphics.LEFT);
+					gc.drawString("Options", 3, height - 17, Graphics.LEFT);
 			}
 		}
 
-		if(Mobile.getActiveDisplay() != null && Mobile.getActiveDisplay().getCurrent() == this)
-		{
+		if (Mobile.getActiveDisplay() != null && Mobile.getActiveDisplay().getCurrent() == this) {
 			Mobile.getPlatform().repaint(platformImage, 0, 0, width, renderHeight);
 		}
 	}
 
-	protected void renderCommands()
-	{
+	protected void renderCommands() {
 		PlatformGraphics gc = platformImage.getGraphics();
 
 		// Draw Background:
 		gc.setColor(0xFFFFFF);
-		gc.fillRect(0,0,width,height);
+		gc.fillRect(0, 0, width, height);
 		gc.setColor(0x000000);
-		
-		// Draw Title:
-		gc.drawString("Options", width/2, 2, Graphics.HCENTER);
-		gc.drawLine(0, 20, width, 20);
-		gc.drawLine(0, height-20, width, height-20);
 
-		if(commands.size()>0)
-		{
-			if(currentCommand<0) { currentCommand = 0; }
+		// Draw Title:
+		gc.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_SMALL));
+		gc.drawString("Options", width / 2, 2, Graphics.HCENTER);
+		gc.drawLine(0, 20, width, 20);
+		gc.drawLine(0, height - 20, width, height - 20);
+
+		gc.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+		if (commands.size() > 0) {
+			if (currentCommand < 0) {
+				currentCommand = 0;
+			}
 			// Draw commands //
 			int ah = height - 50; // allowed height
-			int max = (int)Math.floor(ah / 15); // max items per page			
-			if(commands.size()<max) { max = commands.size(); }
+			int max = (int) Math.floor(ah / 15); // max items per page
+			if (commands.size() < max) {
+				max = commands.size();
+			}
 
 			int page = 0;
-			page = (int)Math.floor(currentCommand/max); // current page
+			page = (int) Math.floor(currentCommand / max); // current page
 			int first = page * max; // first item to show
 			int last = first + max - 1;
 
-			if(last>=commands.size()) { last = commands.size()-1; }
-			
+			if (last >= commands.size()) {
+				last = commands.size() - 1;
+			}
+
 			int y = 25;
-			for(int i=first; i<=last; i++)
-			{	
-				if(currentCommand == i)
-				{
-					gc.fillRect(0,y,width,15);
+			for (int i = first; i <= last; i++) {
+				if (currentCommand == i) {
+					gc.fillRect(0, y, width, 15);
 					gc.setColor(0xFFFFFF);
 				}
-				
-				gc.drawString(commands.get(i).getLabel(), width/2, y, Graphics.HCENTER);
-				
+
+				gc.drawString(commands.get(i).getLabel(), width / 2, y, Graphics.HCENTER);
+
 				gc.setColor(0x000000);
-				y+=15;
+				y += 15;
 			}
 		}
-		gc.drawString("Okay", 3, height-17, Graphics.LEFT);
-		gc.drawString("Back", width-3, height-17, Graphics.RIGHT);
+		gc.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_SMALL));
+		gc.drawString("Okay", 3, height - 17, Graphics.LEFT);
+		gc.drawString("Back", width - 3, height - 17, Graphics.RIGHT);
 
-		if(Mobile.getActiveDisplay() != null && Mobile.getActiveDisplay().getCurrent() == this)
-		{
+		if (Mobile.getActiveDisplay() != null && Mobile.getActiveDisplay().getCurrent() == this) {
 			Mobile.getPlatform().repaint(platformImage, 0, 0, width, height);
 		}
 	}
 
-	protected void keyPressedCommands(int key)
-	{
-		switch(key)
-		{
-			case Mobile.KEY_NUM2: currentCommand--; break;
-			case Mobile.KEY_NUM8: currentCommand++; break;
-			case Mobile.NOKIA_UP: currentCommand--; break;
-			case Mobile.NOKIA_DOWN: currentCommand++; break;
-			case Mobile.NOKIA_SOFT1: doLeftCommand(); break;
-			case Mobile.NOKIA_SOFT2: doRightCommand(); break;
-			case Mobile.KEY_NUM5: doLeftCommand(); break;
+	protected void keyPressedCommands(int key) {
+		switch (key) {
+			case Mobile.KEY_NUM2:
+				currentCommand--;
+				break;
+			case Mobile.KEY_NUM8:
+				currentCommand++;
+				break;
+			case Mobile.NOKIA_UP:
+				currentCommand--;
+				break;
+			case Mobile.NOKIA_DOWN:
+				currentCommand++;
+				break;
+			case Mobile.NOKIA_SOFT1:
+				doLeftCommand();
+				break;
+			case Mobile.NOKIA_SOFT2:
+				doRightCommand();
+				break;
+			case Mobile.KEY_NUM5:
+				doLeftCommand();
+				break;
 		}
-		if(currentCommand>=commands.size()) { currentCommand = 0; }
-		if(currentCommand<0) { currentCommand = commands.size()-1; }
-		if(listCommands==true) { renderCommands(); }
+		if (currentCommand >= commands.size()) {
+			currentCommand = 0;
+		}
+		if (currentCommand < 0) {
+			currentCommand = commands.size() - 1;
+		}
+		if (listCommands == true) {
+			renderCommands();
+		}
 	}
 
-	protected void doCommand(int index)
-	{
-		if(index>=0 && commands.size()>index)
-		{
-			if(commandlistener!=null)
-			{
+	protected void doCommand(int index) {
+		if (index >= 0 && commands.size() > index) {
+			if (commandlistener != null) {
 				commandlistener.commandAction(commands.get(index), this);
 			}
 		}
 	}
 
-	protected void doDefaultCommand()
-	{
+	protected void doDefaultCommand() {
 		doCommand(0);
 	}
 
-	protected void doLeftCommand()
-	{
-		if(commands.size()>2)
-		{
-			if(listCommands == true)
-			{
+	protected void doLeftCommand() {
+		if (commands.size() > 2) {
+			if (listCommands == true) {
 				doCommand(currentCommand);
-			}
-			else
-			{
+			} else {
 				listCommands = true;
 				currentCommand = 0;
 				render();
 			}
 			return;
-		}
-		else
-		{
-			if(commands.size()>0 && commands.size()<=2)
-			{
+		} else {
+			if (commands.size() > 0 && commands.size() <= 2) {
 				doCommand(0);
 			}
 		}
 	}
 
-	protected void doRightCommand()
-	{
-		if(listCommands==true)
-		{
+	protected void doRightCommand() {
+		if (listCommands == true) {
 			listCommands = false;
 			currentCommand = 0;
 			render();
-		}
-		else
-		{
-			if(commands.size()>0 && commands.size()<=2)
-			{
+		} else {
+			if (commands.size() > 0 && commands.size() <= 2) {
 				doCommand(1);
 			}
 		}

@@ -36,15 +36,13 @@ public final class Font {
 	public static final int FONT_STATIC_TEXT = 0;
 
 	public static final int SIZE_LARGE = 16;
-	public static final int SIZE_MEDIUM = 0;
+	public static final int SIZE_MEDIUM = 12;
 	public static final int SIZE_SMALL = 8;
 
 	public static final int STYLE_BOLD = 1;
 	public static final int STYLE_ITALIC = 2;
 	public static final int STYLE_PLAIN = 0;
 	public static final int STYLE_UNDERLINED = 4;
-
-
 
 	private int face;
 	private int style;
@@ -240,9 +238,9 @@ public final class Font {
 	private int convertSize(int size) {
 		switch (size) {
 			case SIZE_LARGE:
-				return 12;
+				return 16;
 			case SIZE_MEDIUM:
-				return 10;
+				return 12;
 			case SIZE_SMALL:
 				return 8;
 			default:

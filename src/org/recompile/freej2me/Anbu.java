@@ -256,7 +256,22 @@ public class Anbu {
 
 		Mobile.setPlatform(new MobilePlatform(lcdWidth, lcdHeight));
 		Mobile.getPlatform().dataPath = "./";
-		Mobile.getPlatform().rootPath = "/storage/roms/j2me/";
+
+		String[] candidateRoots = {
+				"/mnt/union/ROMS/J2ME/",
+				"/storage/roms/j2me/",
+				"/mnt/SDCARD/Roms/J2ME/",
+				"./"
+		};
+		String selectedRoot = "./";
+		for (String candidate : candidateRoots) {
+			java.io.File dir = new java.io.File(candidate);
+			if (dir.exists() && dir.isDirectory()) {
+				selectedRoot = candidate.endsWith("/") ? candidate : candidate + "/";
+				break;
+			}
+		}
+		Mobile.getPlatform().rootPath = selectedRoot;
 
 		soundLevel = Integer.parseInt(args[3]);
 		// clear saveStateFile
@@ -337,7 +352,7 @@ public class Anbu {
 						}
 					} catch (Exception ex) {
 					}
-						// Keyboard is now rendered by C++ SDL2 - no drawing here
+					// Keyboard is now rendered by C++ SDL2 - no drawing here
 
 					Mobile.getActivePlatform().getLCD().getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
 
@@ -613,6 +628,19 @@ public class Anbu {
 					if (upscale > 1) {
 						int newWidth = width * upscale;
 						int newHeight = height * upscale;
+						java.awt.image.BufferedImage scaledImg = new java.awt.image.BufferedImage(newWidth, newHeight,
+								java.awt.image.BufferedImage.TYPE_INT_ARGB);
+						java.awt.Graphics2D g2d = scaledImg.createGraphics();
+						g2d.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+								java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+						g2d.drawImage(img, 0, 0, newWidth, newHeight, null);
+						g2d.dispose();
+						img = scaledImg;
+					}
+					int downscale = (width + height) / 200;
+					if (downscale > 1) {
+						int newWidth = width / downscale;
+						int newHeight = height / downscale;
 						java.awt.image.BufferedImage scaledImg = new java.awt.image.BufferedImage(newWidth, newHeight,
 								java.awt.image.BufferedImage.TYPE_INT_ARGB);
 						java.awt.Graphics2D g2d = scaledImg.createGraphics();
@@ -1242,7 +1270,7 @@ public class Anbu {
 									return;
 								case 3: // Bàn phím ảo - ký tự (Keyboard Char, 0x30)
 								{
-									char kbChar = (char)(din[1] & 0xFF);
+									char kbChar = (char) (din[1] & 0xFF);
 									virtualKeyboard.insertChar(kbChar);
 								}
 									return;

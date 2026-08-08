@@ -164,10 +164,32 @@ public class Display
 
 	public int numColors() { return 16777216; }
 
+	private Displayable previous = null;
+
+	public Displayable getPrevious() { return previous; }
+
 	public void setCurrent(Displayable next)
 	{
+		if (next == null) return;
 		try
 		{
+			if (next instanceof Alert)
+			{
+				Alert alert = (Alert) next;
+				if (alert.getNextScreen() == null && current != alert && current != null)
+				{
+					alert.setNextScreen(current);
+				}
+				alert.startTimer();
+			}
+			else
+			{
+				if (current != null && !(current instanceof Alert))
+				{
+					previous = current;
+				}
+			}
+
 			if (this == Mobile.getActiveDisplay()) {
 				boolean shouldShowKeyboard = (next instanceof TextBox);
 				if (org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
@@ -193,8 +215,11 @@ public class Display
 	{
 		try
 		{
-			setCurrent(alert);
-			alert.setNextScreen(next);
+			if (alert != null)
+			{
+				alert.setNextScreen(next != null ? next : current);
+				setCurrent((Displayable) alert);
+			}
 		}
 		catch (Exception e)
 		{

@@ -119,10 +119,21 @@ public abstract class Canvas extends Displayable {
 	}
 
 	public String getKeyName(int keyCode) {
-		if (keyCode < 0) {
-			keyCode = 0 - keyCode;
-		}
 		switch (keyCode) {
+			case Mobile.NOKIA_UP: // -1
+				return "UP";
+			case Mobile.NOKIA_DOWN: // -2
+				return "DOWN";
+			case Mobile.NOKIA_LEFT: // -3
+				return "LEFT";
+			case Mobile.NOKIA_RIGHT: // -4
+				return "RIGHT";
+			case Mobile.NOKIA_SOFT3: // -5
+				return "SELECT";
+			case Mobile.NOKIA_SOFT1: // -6
+				return "SOFT1";
+			case Mobile.NOKIA_SOFT2: // -7
+				return "SOFT2";
 			case 1:
 				return "UP";
 			case 2:
@@ -166,7 +177,10 @@ public abstract class Canvas extends Displayable {
 			case 35:
 				return "#";
 		}
-		return "-";
+		if (keyCode < 0) {
+			return "SOFTKEY";
+		}
+		return String.valueOf((char) keyCode);
 	}
 
 	public boolean hasPointerEvents() {

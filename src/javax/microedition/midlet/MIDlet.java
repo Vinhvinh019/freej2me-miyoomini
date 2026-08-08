@@ -20,6 +20,8 @@ import java.util.HashMap;
 import java.io.File;
 import java.io.InputStream;
 import java.io.FileOutputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.net.URL;
 import java.net.HttpURLConnection;
 import java.net.URLConnection;
@@ -324,6 +326,30 @@ public abstract class MIDlet {
 					}
 					out.flush();
 				}
+
+				// Check if file name was missing or generic ("file chưa có tên")
+				if (isUnnamedFileName(fileName)) {
+					String midletName = extractMidletNameFromJar(outputFile);
+					if (midletName != null && !midletName.trim().isEmpty()) {
+						String cleanName = sanitizeFilename(midletName);
+						if (cleanName != null && !cleanName.trim().isEmpty()) {
+							String newFileName = cleanName + ".jar";
+							File targetFile = new File(saveFolder, newFileName);
+
+							if (!targetFile.getAbsolutePath().equalsIgnoreCase(outputFile.getAbsolutePath())) {
+								try {
+									java.nio.file.Files.move(outputFile.toPath(), targetFile.toPath(),
+											java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+									System.out.println("[platformRequest] Renamed/overwrote JAR to MIDlet name: " + targetFile.getName());
+									outputFile = targetFile;
+								} catch (Exception e) {
+									System.out.println("[platformRequest] Failed to rename/overwrite file to " + targetFile.getName() + ": " + e.getMessage());
+								}
+							}
+						}
+					}
+				}
+
 				org.recompile.freej2me.Anbu.OverlayText.show("Download completed!");
 				return outputFile.getName();
 			}
@@ -339,6 +365,107 @@ public abstract class MIDlet {
 				} catch (Exception e) {
 				}
 			}
+		}
+		return null;
+	}
+
+	private static boolean isUnnamedFileName(String name) {
+		if (name == null || name.trim().isEmpty()) {
+			return true;
+		}
+		String lower = name.trim().toLowerCase();
+		if (!lower.endsWith(".jar")) {
+			return true;
+		}
+		String baseName = lower.substring(0, lower.length() - 4).trim();
+		if (baseName.isEmpty()) {
+			return true;
+		}
+		String[] genericNames = {
+			"downloaded_game", "downloaded", "download", "game", "file",
+			"temp", "tmp", "untitled", "index", "app", "default",
+			"noname", "unnamed", "unknown", "midlet", "jarfile"
+		};
+		for (String g : genericNames) {
+			if (baseName.equals(g) || baseName.startsWith(g + "_") || baseName.startsWith(g + "-")) {
+				return true;
+			}
+		}
+		if (baseName.matches("^\\d+$")) {
+			return true;
+		}
+		return false;
+	}
+
+	private static String sanitizeFilename(String name) {
+		if (name == null) return null;
+		name = name.trim();
+		if (name.startsWith("\"") && name.endsWith("\"") && name.length() > 1) {
+			name = name.substring(1, name.length() - 1).trim();
+		}
+		name = name.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1F]", "_").trim();
+		name = name.replaceAll("[\\s.]+$", "");
+		return name;
+	}
+
+	private static String extractMidletNameFromJar(File jarFile) {
+		if (jarFile == null || !jarFile.exists() || !jarFile.isFile()) {
+			return null;
+		}
+		try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jarFile)) {
+			java.util.zip.ZipEntry entry = null;
+			java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+			while (entries.hasMoreElements()) {
+				java.util.zip.ZipEntry e = entries.nextElement();
+				if (e.getName().equalsIgnoreCase("META-INF/MANIFEST.MF")) {
+					entry = e;
+					break;
+				}
+			}
+			if (entry != null) {
+				try (InputStream is = zip.getInputStream(entry);
+						BufferedReader br = new BufferedReader(new InputStreamReader(is, "UTF-8"))) {
+					java.util.ArrayList<String> lines = new java.util.ArrayList<String>();
+					String line;
+					while ((line = br.readLine()) != null) {
+						if (line.startsWith(" ")) {
+							if (!lines.isEmpty()) {
+								lines.set(lines.size() - 1, lines.get(lines.size() - 1) + line.trim());
+							}
+						} else {
+							lines.add(line);
+						}
+					}
+
+					String midletName = null;
+					String midlet1Name = null;
+
+					for (String l : lines) {
+						int split = l.indexOf(":");
+						if (split > 0) {
+							String key = l.substring(0, split).trim();
+							String val = l.substring(split + 1).trim();
+							if (key.equalsIgnoreCase("MIDlet-Name")) {
+								midletName = val;
+							} else if (key.equalsIgnoreCase("MIDlet-1")) {
+								String[] parts = val.split(",");
+								if (parts.length > 0 && !parts[0].trim().isEmpty()) {
+									midlet1Name = parts[0].trim();
+								}
+							}
+						}
+					}
+
+					if (midletName != null && !midletName.trim().isEmpty()) {
+						return midletName.trim();
+					}
+					if (midlet1Name != null && !midlet1Name.trim().isEmpty()) {
+						return midlet1Name.trim();
+					}
+				}
+			}
+		} catch (Exception e) {
+			System.out.println("[extractMidletNameFromJar] Error reading manifest: " + e.getMessage());
 		}
 		return null;
 	}

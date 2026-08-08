@@ -17,8 +17,12 @@
 package javax.microedition.lcdui;
 
 import java.util.ArrayList;
+import java.util.Timer;
+import java.util.TimerTask;
 
 import org.recompile.mobile.Mobile;
+import org.recompile.mobile.PlatformImage;
+import org.recompile.mobile.PlatformGraphics;
 
 
 public class Alert extends Screen
@@ -41,19 +45,16 @@ public class Alert extends Screen
 
 	private Displayable nextScreen = null;
 
+	private Timer timer = null;
+
 
 	public Alert(String title)
 	{
-		System.out.println("Alert: " + title);
-		setTitle(title);
-		Thread.dumpStack();
+		this(title, null, null, null);
 	}
 
 	public Alert(String title, String alertText, Image alertImage, AlertType alertType)
 	{
-		System.out.println("Alert: " + title);
-		System.out.println("Alert: " + alertText);
-
 		setTitle(title);
 		setString(alertText);
 		setImage(alertImage);
@@ -64,6 +65,7 @@ public class Alert extends Screen
 		addCommand(Alert.DISMISS_COMMAND);
 
 		setCommandListener(defaultListener);
+		platformImage = new PlatformImage(width, height);
 	}
 
 	public int getDefaultTimeout() { return Alert.FOREVER; }
@@ -80,17 +82,21 @@ public class Alert extends Screen
 
 	public void setString(String text)
 	{
-		System.out.println(text);
 		message = text;
+		render();
 	}
 
 	public Image getImage() { return image; }
 
-	public void setImage(Image img) { image = img; }
+	public void setImage(Image img) { image = img; render(); }
 
-	public void setIndicator(Gauge gauge) { indicator = gauge; }
+	public void setIndicator(Gauge gauge) { indicator = gauge; render(); }
 
 	public Gauge getIndicator() { return indicator; }
+
+	public Displayable getNextScreen() { return nextScreen; }
+
+	public void setNextScreen(Displayable next) { nextScreen = next; }
 
 	public void addCommand(Command cmd)
 	{
@@ -100,7 +106,7 @@ public class Alert extends Screen
 		{
 			super.removeCommand(Alert.DISMISS_COMMAND);
 		}
-
+		render();
 	}
 
 	public void removeCommand(Command cmd)
@@ -109,6 +115,7 @@ public class Alert extends Screen
 		{
 			super.removeCommand(cmd);
 		}
+		render();
 	}
 
 	public void setCommandListener(CommandListener listener)
@@ -122,12 +129,216 @@ public class Alert extends Screen
 
 	public CommandListener defaultListener = new CommandListener()
 	{
-		public void commandAction(Command cmd, Displayable next)
+		public void commandAction(Command cmd, Displayable d)
 		{
-			Mobile.getDisplay().setCurrent(next);
+			dismiss();
 		}
 	};
 
-	public void setNextScreen(Displayable next) { nextScreen = next; }
+	public synchronized void dismiss()
+	{
+		cancelTimer();
+		Displayable target = nextScreen;
+		if (target == null || target == this)
+		{
+			target = Mobile.getDisplay().getPrevious();
+		}
+		if (target != null && target != this)
+		{
+			Mobile.getDisplay().setCurrent(target);
+		}
+	}
+
+	public synchronized void cancelTimer()
+	{
+		if (timer != null)
+		{
+			timer.cancel();
+			timer = null;
+		}
+	}
+
+	public synchronized void startTimer()
+	{
+		cancelTimer();
+		if (timeout > 0)
+		{
+			timer = new Timer();
+			timer.schedule(new TimerTask()
+			{
+				@Override
+				public void run()
+				{
+					dismiss();
+				}
+			}, timeout);
+		}
+	}
+
+	public void notifySetCurrent()
+	{
+		render();
+	}
+
+	public void repaint()
+	{
+		render();
+	}
+
+	public void keyPressed(int key)
+	{
+		if (listCommands)
+		{
+			keyPressedCommands(key);
+			return;
+		}
+		switch (key)
+		{
+			case Mobile.NOKIA_SOFT1:
+				doLeftCommand();
+				break;
+			case Mobile.NOKIA_SOFT2:
+				doRightCommand();
+				break;
+			case Mobile.NOKIA_SOFT3:
+			case Mobile.KEY_NUM5:
+				doDefaultCommand();
+				break;
+		}
+	}
+
+	@Override
+	protected void doLeftCommand()
+	{
+		cancelTimer();
+		if (getCommands().size() > 0 && commandlistener != null && commandlistener != defaultListener)
+		{
+			commandlistener.commandAction(getCommands().get(0), this);
+		}
+		else
+		{
+			dismiss();
+		}
+	}
+
+	@Override
+	protected void doRightCommand()
+	{
+		cancelTimer();
+		if (getCommands().size() > 1 && commandlistener != null && commandlistener != defaultListener)
+		{
+			commandlistener.commandAction(getCommands().get(1), this);
+		}
+		else
+		{
+			dismiss();
+		}
+	}
+
+	@Override
+	protected void doDefaultCommand()
+	{
+		cancelTimer();
+		if (getCommands().size() > 0 && commandlistener != null && commandlistener != defaultListener)
+		{
+			commandlistener.commandAction(getCommands().get(0), this);
+		}
+		else
+		{
+			dismiss();
+		}
+	}
+
+	public void render()
+	{
+		if (platformImage == null)
+		{
+			platformImage = new PlatformImage(width, height);
+		}
+		PlatformGraphics gc = platformImage.getGraphics();
+
+		// Draw background
+		gc.setColor(0x222222);
+		gc.fillRect(0, 0, width, height);
+
+		int cardMargin = 12;
+		int cardW = width - (cardMargin * 2);
+		int cardH = height - (cardMargin * 2);
+
+		// Header color based on AlertType
+		int headerColor = 0x0066CC;
+		if (type == AlertType.ERROR) headerColor = 0xCC0000;
+		else if (type == AlertType.WARNING) headerColor = 0xCC6600;
+		else if (type == AlertType.CONFIRMATION) headerColor = 0x009933;
+		else if (type == AlertType.ALARM) headerColor = 0x9900CC;
+
+		// Draw dialog box card
+		gc.setColor(0xFFFFFF);
+		gc.fillRect(cardMargin, cardMargin, cardW, cardH);
+		gc.setColor(headerColor);
+		gc.fillRect(cardMargin, cardMargin, cardW, 24);
+
+		// Header title
+		gc.setColor(0xFFFFFF);
+		gc.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_SMALL));
+		String titleText = getTitle() != null ? getTitle() : "Alert";
+		gc.drawString(titleText, cardMargin + 6, cardMargin + 4, Graphics.LEFT);
+
+		// Message content
+		gc.setColor(0x000000);
+		gc.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+		Font font = gc.getFont();
+		int lineHeight = font.getHeight();
+		int contentY = cardMargin + 32;
+
+		if (image != null)
+		{
+			gc.drawImage(image, width / 2, contentY, Graphics.HCENTER | Graphics.TOP);
+			contentY += image.getHeight() + 6;
+		}
+
+		if (message != null && !message.isEmpty())
+		{
+			int maxW = cardW - 12;
+			int start = 0;
+			while (start < message.length() && contentY + lineHeight < cardMargin + cardH - 24)
+			{
+				int len = 1;
+				while (start + len <= message.length() && font.stringWidth(message.substring(start, start + len)) <= maxW)
+				{
+					len++;
+				}
+				len--;
+				if (len <= 0) len = 1;
+				gc.drawString(message.substring(start, start + len), cardMargin + 6, contentY, Graphics.LEFT);
+				contentY += lineHeight;
+				start += len;
+			}
+		}
+
+		// Draw Commands / Softkeys at bottom
+		gc.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_SMALL));
+		gc.setColor(0x000000);
+		int bottomY = height - cardMargin - 18;
+
+		if (getCommands().size() == 1)
+		{
+			gc.drawString(getCommands().get(0).getLabel(), cardMargin + 6, bottomY, Graphics.LEFT);
+		}
+		else if (getCommands().size() >= 2)
+		{
+			gc.drawString(getCommands().get(0).getLabel(), cardMargin + 6, bottomY, Graphics.LEFT);
+			gc.drawString(getCommands().get(1).getLabel(), width - cardMargin - 6, bottomY, Graphics.RIGHT);
+		}
+		else
+		{
+			gc.drawString("OK", cardMargin + 6, bottomY, Graphics.LEFT);
+		}
+
+		if (Mobile.getActiveDisplay() != null && Mobile.getActiveDisplay().getCurrent() == this)
+		{
+			Mobile.getPlatform().repaint(platformImage, 0, 0, width, height);
+		}
+	}
 
 }
