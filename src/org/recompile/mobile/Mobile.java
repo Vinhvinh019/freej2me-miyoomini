@@ -301,6 +301,9 @@ public class Mobile {
 				sb.append(sessions.get(i).appName);
 			}
 			pw.println(sb.toString());
+			if (getPlatform() != null && getPlatform().rootPath != null && !getPlatform().rootPath.isEmpty()) {
+				pw.println(getPlatform().rootPath);
+			}
 			pw.close();
 			System.out.println("[SessionManager] Saved state to freej2me_state.txt. Active=" + activeSessionIndex
 					+ ", Count=" + sessions.size());
@@ -402,6 +405,41 @@ public class Mobile {
 		}
 
 		System.out.println("[SessionManager] Switched to session: " + target.appName);
+		saveStateFile();
+	}
+
+	public static synchronized void closeSession(int index) {
+		if (index < 0 || index >= sessions.size()) return;
+
+		GameSession sessionToClose = sessions.get(index);
+		System.out.println("[SessionManager] Closing session " + index + ": " + sessionToClose.appName);
+
+		if (sessionToClose.platform != null) {
+			sessionToClose.platform.clearKeyStates();
+			sessionToClose.platform.pauseAudio();
+			if (sessionToClose.platform.loader != null) {
+				try {
+					sessionToClose.platform.loader.destroy();
+				} catch (Throwable t) {
+					t.printStackTrace();
+				}
+			}
+		}
+
+		sessions.remove(index);
+
+		if (sessions.isEmpty()) {
+			activeSessionIndex = -1;
+			platform = null;
+			display = null;
+		} else {
+			if (activeSessionIndex == index) {
+				int nextIdx = Math.min(index, sessions.size() - 1);
+				switchToSession(nextIdx);
+			} else if (activeSessionIndex > index) {
+				activeSessionIndex--;
+			}
+		}
 		saveStateFile();
 	}
 

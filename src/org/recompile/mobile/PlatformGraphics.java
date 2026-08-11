@@ -137,6 +137,10 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	{
 		try
 		{
+			if (image == null || image.platformImage == null || image.platformImage.getCanvas() == null)
+			{
+				return;
+			}
 			int imgWidth = image.getWidth();
 			int imgHeight = image.getHeight();
 
@@ -147,7 +151,7 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 		}
 		catch (Exception e)
 		{
-			System.out.println("drawImage A:"+e.getMessage());
+			// Ignore null image drawing exception
 		}
 	}
 
@@ -155,11 +159,15 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	{
 		try
 		{
+			if (image == null || image.platformImage == null || image.platformImage.getCanvas() == null)
+			{
+				return;
+			}
 			gc.drawImage(image.platformImage.getCanvas(), x, y, null);
 		}
 		catch (Exception e)
 		{
-			System.out.println("drawImage B:"+e.getMessage());
+			// Ignore null image drawing exception
 		}
 	}
 

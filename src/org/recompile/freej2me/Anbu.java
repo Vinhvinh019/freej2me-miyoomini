@@ -64,7 +64,8 @@ public class Anbu {
 	private final SDL sdl;
 	// public Audio au;
 
-	private static final java.util.concurrent.ExecutorService iconExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+	private static final java.util.concurrent.ExecutorService iconExecutor = java.util.concurrent.Executors
+			.newSingleThreadExecutor();
 
 	private int lcdWidth;
 	private int lcdHeight;
@@ -258,22 +259,25 @@ public class Anbu {
 
 		Mobile.setPlatform(new MobilePlatform(lcdWidth, lcdHeight));
 		Mobile.getPlatform().dataPath = "./";
-
-		String[] candidateRoots = {
-				"/mnt/union/ROMS/J2ME/",
-				"/storage/roms/j2me/",
-				"/mnt/SDCARD/Roms/J2ME/",
-				"./"
-		};
-		String selectedRoot = "./";
-		for (String candidate : candidateRoots) {
-			java.io.File dir = new java.io.File(candidate);
-			if (dir.exists() && dir.isDirectory()) {
-				selectedRoot = candidate.endsWith("/") ? candidate : candidate + "/";
-				break;
-			}
-		}
-		Mobile.getPlatform().rootPath = selectedRoot;
+		/*
+		 * String[] candidateRoots = {
+		 * "/mnt/union/ROMS/J2ME/",
+		 * "/storage/roms/j2me/",
+		 * "/mnt/SDCARD/Roms/J2ME/",
+		 * "./"
+		 * };
+		 * String selectedRoot = "./";
+		 * for (String candidate : candidateRoots) {
+		 * java.io.File dir = new java.io.File(candidate);
+		 * if (dir.exists() && dir.isDirectory()) {
+		 * selectedRoot = candidate.endsWith("/") ? candidate : candidate + "/";
+		 * break;
+		 * }
+		 * }
+		 * Mobile.getPlatform().rootPath = selectedRoot;
+		 */
+		Mobile.getPlatform().rootPath = args[0].substring(0, args[0].lastIndexOf("/") + 1);
+		Mobile.saveStateFile();
 
 		soundLevel = Integer.parseInt(args[3]);
 		// clear saveStateFile
@@ -357,8 +361,10 @@ public class Anbu {
 					// Keyboard is now rendered by C++ SDL2 - no drawing here
 
 					BufferedImage lcdCanvas = Mobile.getActivePlatform().getLCD();
-					if (lcdCanvas != null && lcdCanvas.getRaster().getDataBuffer() instanceof java.awt.image.DataBufferInt) {
-						int[] srcPixels = ((java.awt.image.DataBufferInt) lcdCanvas.getRaster().getDataBuffer()).getData();
+					if (lcdCanvas != null
+							&& lcdCanvas.getRaster().getDataBuffer() instanceof java.awt.image.DataBufferInt) {
+						int[] srcPixels = ((java.awt.image.DataBufferInt) lcdCanvas.getRaster().getDataBuffer())
+								.getData();
 						System.arraycopy(srcPixels, 0, data, 0, Math.min(srcPixels.length, data.length));
 					} else if (lcdCanvas != null) {
 						lcdCanvas.getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
@@ -376,7 +382,6 @@ public class Anbu {
 
 		Mobile.getPlatform().setPainter(painter);
 		System.out.println("Tệp jar:" + args[0]);
-
 		if (Mobile.getPlatform().loadJar(args[0])) {
 			// Extract and save MIDlet icon to box art directory if needed
 			checkAndSaveMIDletIcon(args[0], Mobile.getPlatform().loader);
@@ -1519,7 +1524,7 @@ public class Anbu {
 				new Thread(new Runnable() {
 					public void run() {
 						try {
-							File dir = new File("/mnt/mmc/ROMS/J2ME");
+							File dir = new File(Mobile.getPlatform().rootPath);
 							if (!dir.exists()) {
 								dir = new File("./");
 							}
@@ -1552,7 +1557,7 @@ public class Anbu {
 				iconExecutor.submit(new Runnable() {
 					public void run() {
 						try {
-							File dir = new File("/mnt/mmc/ROMS/J2ME");
+							File dir = new File(Mobile.getPlatform().rootPath);
 							if (!dir.exists()) {
 								dir = new File("./");
 							}
@@ -1568,8 +1573,11 @@ public class Anbu {
 									}
 								});
 								String targetJar = files[iconGameIdx].getAbsolutePath();
-								System.out.println("[Anbu] Generating icon for game index " + iconGameIdx + ": " + targetJar);
-								org.recompile.mobile.MIDletLoader loader = new org.recompile.mobile.MIDletLoader(new java.net.URL[]{ files[iconGameIdx].toURI().toURL() }, targetJar, files[iconGameIdx].getName());
+								System.out.println(
+										"[Anbu] Generating icon for game index " + iconGameIdx + ": " + targetJar);
+								org.recompile.mobile.MIDletLoader loader = new org.recompile.mobile.MIDletLoader(
+										new java.net.URL[] { files[iconGameIdx].toURI().toURL() }, targetJar,
+										files[iconGameIdx].getName());
 								checkAndSaveMIDletIcon(targetJar, loader);
 							}
 						} catch (Throwable ex) {
@@ -1577,6 +1585,67 @@ public class Anbu {
 						}
 					}
 				});
+				break;
+
+			case 0x0E: // CMD_CLOSE_GAME_SESSION
+				final int sessIdxToClose = value;
+				new Thread(new Runnable() {
+					public void run() {
+						org.recompile.mobile.Mobile.closeSession(sessIdxToClose);
+					}
+				}).start();
+				break;
+
+			case 0x0F: // CMD_DELETE_GAME_FILE
+				final int delGameIdx = value;
+				new Thread(new Runnable() {
+					public void run() {
+						try {
+							File dir = new File(Mobile.getPlatform().rootPath);
+							if (!dir.exists()) dir = new File("./");
+							File[] files = dir.listFiles(new java.io.FilenameFilter() {
+								public boolean accept(File d, String name) {
+									return name.endsWith(".jar");
+								}
+							});
+							if (files != null && delGameIdx >= 0 && delGameIdx < files.length) {
+								java.util.Arrays.sort(files, new java.util.Comparator<File>() {
+									public int compare(File f1, File f2) {
+										return f1.getName().compareTo(f2.getName());
+									}
+								});
+								File jarToDelete = files[delGameIdx];
+								String targetFilename = jarToDelete.getName();
+
+								// Check if this game is currently running in any session
+								for (int i = 0; i < Mobile.sessions.size(); i++) {
+									String sessFilename = new File(Mobile.sessions.get(i).jarPath).getName();
+									if (sessFilename.equalsIgnoreCase(targetFilename)) {
+										System.out.println("[Anbu] Game to delete is currently running. Closing session " + i);
+										Mobile.closeSession(i);
+										break;
+									}
+								}
+
+								String baseName = targetFilename;
+								int lastDot = targetFilename.lastIndexOf('.');
+								if (lastDot > 0) baseName = targetFilename.substring(0, lastDot);
+
+								System.out.println("[Anbu] Deleting JAR file: " + jarToDelete.getAbsolutePath());
+								if (jarToDelete.exists()) jarToDelete.delete();
+
+								File tmpBmp = new File("/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + baseName + ".bmp");
+								if (tmpBmp.exists()) tmpBmp.delete();
+
+								File boxPng = new File("/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/" + baseName + ".png");
+								if (boxPng.exists()) boxPng.delete();
+							}
+						} catch (Exception ex) {
+							System.err.println("Error deleting game file: " + ex.getMessage());
+							ex.printStackTrace();
+						}
+					}
+				}).start();
 				break;
 
 			case 0x20: // CMD_LEFT_JOY_X
@@ -1598,7 +1667,7 @@ public class Anbu {
 		if (isPressed) {
 			if (showKey)
 				OverlayText.show("Mã phím:" + keycode);
-			System.out.println("Mã phím:" + keycode);
+			// System.out.println("Mã phím:" + keycode);
 		}
 
 		if (keycode == keyMap.get("Up")) {
