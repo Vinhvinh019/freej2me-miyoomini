@@ -70,73 +70,11 @@ public class MIDletLoader extends URLClassLoader {
 	FileSystem zipfs;
 
 	public MIDletLoader(URL urls[]) {
-		super(urls);
-
-		try {
-			System.setProperty("microedition.platform", "Nokia7650");
-			System.setProperty("microedition.profiles", "MIDP-2.0");
-			System.setProperty("microedition.configuration", "CLDC-1.0");
-			System.setProperty("microedition.locale", "zh-CN");
-			System.setProperty("microedition.encoding", "UTF-8");
-			// System.setProperty("os.name", "Nokia7650");
-			System.setProperty("supports.mixing", "false");
-		} catch (Exception e) {
-			System.out.println("Can't add CLDC System Properties");
-		}
-
-		try {
-			loadManifest();
-
-			properties.put("microedition.platform", "Nokia7650");
-			properties.put("microedition.profiles", "MIDP-2.0");
-			properties.put("microedition.configuration", "CLDC-1.0");
-			properties.put("microedition.locale", "zh-CN");
-			properties.put("microedition.encoding", "UTF-8");
-			// properties.put("os.name", "Nokia7650");
-			properties.put("supports.mixing", "false");
-			loadJadAndAutoPopulate(urls);
-		} catch (Exception e) {
-			System.out.println("Can't Read Manifest! f1");
-			e.printStackTrace();
-			return;
-		}
-
+		this(urls, urls != null && urls.length > 0 ? urls[0].toString() : "", "app");
 	}
 
 	public MIDletLoader(URL urls[], String jarname) {
-		super(urls);
-
-		suitename = jarname;
-
-		try {
-			System.setProperty("microedition.platform", "Nokia7650");
-			System.setProperty("microedition.profiles", "MIDP-2.0");
-			System.setProperty("microedition.configuration", "CLDC-1.0");
-			System.setProperty("microedition.locale", "zh-CN");
-			System.setProperty("microedition.encoding", "UTF-8");
-			// System.setProperty("os.name", "Nokia7650");
-			System.setProperty("supports.mixing", "false");
-		} catch (Exception e) {
-			System.out.println("Can't add CLDC System Properties");
-		}
-
-		try {
-			loadManifest();
-
-			properties.put("microedition.platform", "Nokia7650");
-			properties.put("microedition.profiles", "MIDP-2.0");
-			properties.put("microedition.configuration", "CLDC-1.0");
-			properties.put("microedition.locale", "zh-CN");
-			properties.put("microedition.encoding", "UTF-8");
-			// properties.put("os.name", "Nokia7650");
-			properties.put("supports.mixing", "false");
-			loadJadAndAutoPopulate(urls);
-		} catch (Exception e) {
-			System.out.println("Can't Read Manifest! f2");
-			e.printStackTrace();
-			return;
-		}
-
+		this(urls, urls != null && urls.length > 0 ? urls[0].toString() : "", jarname);
 	}
 
 	public MIDletLoader(URL urls[], String u, String jarname) {

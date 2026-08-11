@@ -203,8 +203,19 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 		// called by MobilePlatform.flushGraphics/repaint
 		try
 		{
-			BufferedImage sub = image.platformImage.getCanvas().getSubimage(x, y, width, height);
-			gc.drawImage(sub, x, y, null);
+			BufferedImage srcCanvas = image.platformImage.getCanvas();
+			int imgW = srcCanvas.getWidth();
+			int imgH = srcCanvas.getHeight();
+
+			if (x < 0) { width += x; x = 0; }
+			if (y < 0) { height += y; y = 0; }
+			if (x + width > imgW) width = imgW - x;
+			if (y + height > imgH) height = imgH - y;
+
+			if (width > 0 && height > 0) {
+				BufferedImage sub = srcCanvas.getSubimage(x, y, width, height);
+				gc.drawImage(sub, x, y, null);
+			}
 		}
 		catch (Exception e)
 		{

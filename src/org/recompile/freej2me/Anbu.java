@@ -64,6 +64,8 @@ public class Anbu {
 	private final SDL sdl;
 	// public Audio au;
 
+	private static final java.util.concurrent.ExecutorService iconExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+
 	private int lcdWidth;
 	private int lcdHeight;
 
@@ -303,7 +305,7 @@ public class Anbu {
 				try {
 					double mult = org.recompile.mobile.Mobile.getSpeedMultiplier();
 					long now = System.currentTimeMillis();
-					if (mult > 1.0) {
+					if (mult > 1.0 && pendingFrameBuffers.size() > 0) {
 						if (now - lastFrameSentRealTime < 16) {
 							return;
 						}
@@ -787,7 +789,6 @@ public class Anbu {
 		} else {
 			loadDefaultKeys();
 			currentKeyIndex = 0;
-			configuringKeys = true;
 		}
 
 	}
@@ -1540,6 +1541,38 @@ public class Anbu {
 						}
 					}
 				}).start();
+				break;
+
+			case 0x0D: // CMD_GENERATE_ICON
+				final int iconGameIdx = value;
+				iconExecutor.submit(new Runnable() {
+					public void run() {
+						try {
+							File dir = new File("/mnt/mmc/ROMS/J2ME");
+							if (!dir.exists()) {
+								dir = new File("./");
+							}
+							File[] files = dir.listFiles(new java.io.FilenameFilter() {
+								public boolean accept(File d, String name) {
+									return name.endsWith(".jar");
+								}
+							});
+							if (files != null && iconGameIdx >= 0 && iconGameIdx < files.length) {
+								java.util.Arrays.sort(files, new java.util.Comparator<File>() {
+									public int compare(File f1, File f2) {
+										return f1.getName().compareTo(f2.getName());
+									}
+								});
+								String targetJar = files[iconGameIdx].getAbsolutePath();
+								System.out.println("[Anbu] Generating icon for game index " + iconGameIdx + ": " + targetJar);
+								org.recompile.mobile.MIDletLoader loader = new org.recompile.mobile.MIDletLoader(new java.net.URL[]{ files[iconGameIdx].toURI().toURL() }, targetJar, files[iconGameIdx].getName());
+								checkAndSaveMIDletIcon(targetJar, loader);
+							}
+						} catch (Throwable ex) {
+							System.err.println("Error generating icon: " + ex.getMessage());
+						}
+					}
+				});
 				break;
 
 			case 0x20: // CMD_LEFT_JOY_X

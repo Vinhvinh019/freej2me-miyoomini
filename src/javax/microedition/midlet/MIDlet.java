@@ -340,10 +340,12 @@ public abstract class MIDlet {
 								try {
 									java.nio.file.Files.move(outputFile.toPath(), targetFile.toPath(),
 											java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-									System.out.println("[platformRequest] Renamed/overwrote JAR to MIDlet name: " + targetFile.getName());
+									System.out.println("[platformRequest] Renamed/overwrote JAR to MIDlet name: "
+											+ targetFile.getName());
 									outputFile = targetFile;
 								} catch (Exception e) {
-									System.out.println("[platformRequest] Failed to rename/overwrite file to " + targetFile.getName() + ": " + e.getMessage());
+									System.out.println("[platformRequest] Failed to rename/overwrite file to "
+											+ targetFile.getName() + ": " + e.getMessage());
 								}
 							}
 						}
@@ -382,9 +384,9 @@ public abstract class MIDlet {
 			return true;
 		}
 		String[] genericNames = {
-			"downloaded_game", "downloaded", "download", "game", "file",
-			"temp", "tmp", "untitled", "index", "app", "default",
-			"noname", "unnamed", "unknown", "midlet", "jarfile"
+				"downloaded_game", "downloaded", "download", "game", "file",
+				"temp", "tmp", "untitled", "index", "app", "default",
+				"noname", "unnamed", "unknown", "midlet", "jarfile"
 		};
 		for (String g : genericNames) {
 			if (baseName.equals(g) || baseName.startsWith(g + "_") || baseName.startsWith(g + "-")) {
@@ -398,7 +400,8 @@ public abstract class MIDlet {
 	}
 
 	private static String sanitizeFilename(String name) {
-		if (name == null) return null;
+		if (name == null)
+			return null;
 		name = name.trim();
 		if (name.startsWith("\"") && name.endsWith("\"") && name.length() > 1) {
 			name = name.substring(1, name.length() - 1).trim();

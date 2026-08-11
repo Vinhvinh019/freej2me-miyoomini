@@ -164,33 +164,28 @@ public class MyMethodVisitor extends MethodVisitor {
 
 			case "java/lang/Runtime":
 				if (name.equals("getRuntime")) {
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name,
-							"()Ljavax/microedition/shell/MidletRuntime;", itf);
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "getRuntime",
+							"()Ljavax/microedition/shell/MidletRuntime;", false);
 					return;
 				} else if (name.equals("totalMemory")) {
-					// System.out.println("===runtime desc:"+desc+"->name:"+name);
-
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc, itf);
-					return;
-				} else if (name.equals("gc")) {
-					// System.out.println("===runtime desc:"+desc+"->name:"+name);
-
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc, itf);
-					return;
-				} else if (name.equals("exit")) {
-					// System.out.println("===runtime desc:"+desc+"->name:"+name);
-
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc, itf);
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "totalMemory",
+							"(Ljava/lang/Object;)J", false);
 					return;
 				} else if (name.equals("freeMemory")) {
-					// System.out.println("===runtime desc:"+desc+"->name:"+name);
-
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc, itf);
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "freeMemory",
+							"(Ljava/lang/Object;)J", false);
 					return;
 				} else if (name.equals("maxMemory")) {
-					// System.out.println("===runtime desc:"+desc+"->name:"+name);
-
-					mv.visitMethodInsn(opcode, "javax/microedition/shell/MidletRuntime", name, desc, itf);
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "maxMemory",
+							"(Ljava/lang/Object;)J", false);
+					return;
+				} else if (name.equals("gc")) {
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "gc",
+							"(Ljava/lang/Object;)V", false);
+					return;
+				} else if (name.equals("exit")) {
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "exit",
+							"(Ljava/lang/Object;I)V", false);
 					return;
 				}
 				break;

@@ -684,19 +684,29 @@ int selected_new_game_idx = 0;
 std::vector<std::string> new_game_files;
 std::vector<std::string> new_game_names;
 std::vector<SDL_Texture*> new_game_textures;
+std::vector<bool> new_game_icon_requested;
+std::vector<Uint32> new_game_icon_check_time;
+std::vector<Uint32> new_game_icon_request_time;
 
 bool request_scan_new_games = false;
 bool request_apply_menu = false;
 bool request_cancel_menu = false;
 bool request_back_to_main_menu = false;
 
-void scan_new_games(SDL_Renderer* renderer) {
-    new_game_files.clear();
-    new_game_names.clear();
+void free_new_game_textures() {
     for (auto tex : new_game_textures) {
         if (tex) SDL_DestroyTexture(tex);
     }
     new_game_textures.clear();
+    new_game_icon_requested.clear();
+    new_game_icon_check_time.clear();
+    new_game_icon_request_time.clear();
+}
+
+void scan_new_games(SDL_Renderer* renderer) {
+    new_game_files.clear();
+    new_game_names.clear();
+    free_new_game_textures();
     
     DIR* dir = opendir("/mnt/mmc/ROMS/J2ME");
     if (!dir) {
@@ -717,40 +727,13 @@ void scan_new_games(SDL_Renderer* renderer) {
     for (const auto& file : new_game_files) {
         new_game_names.push_back(file.substr(0, file.length() - 4));
     }
-     printf("[scan_new_games] total:%d\n", (int)new_game_names.size());
-        fflush(stdout);
-    for (int i = 0; i < (int)new_game_names.size(); i++) {
-        std::string bmp_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + new_game_names[i] + ".bmp";
-        SDL_Surface* bmp = SDL_LoadBMP(bmp_path.c_str());
-       
-		FILE* log_file = fopen("/mnt/mmc/MUOS/log/freej2me_debug.log", "a");
-		if (log_file) {
-			fprintf(log_file, "[scan_new_games] Loading BMP: %s -> %s\n", bmp_path.c_str(), bmp ? "SUCCESS" : "FAILED");
-			fclose(log_file);
-		}
-        if (bmp) {
-            int ck_ret = SDL_SetColorKey(bmp, SDL_TRUE, SDL_MapRGB(bmp->format, 255, 0, 255));
-            SDL_ClearError();
-            SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, bmp);
-            const char* sdl_err = SDL_GetError();
-            FILE* log_file2 = fopen("/mnt/mmc/MUOS/log/freej2me_debug.log", "a");
-            if (log_file2) {
-                fprintf(log_file2, "[scan_new_games] ColorKey: %d, Texture: %p, CreateTextureError: %s\n", ck_ret, tex, (sdl_err && *sdl_err) ? sdl_err : "None");
-                fclose(log_file2);
-            }
-            SDL_FreeSurface(bmp);
-            new_game_textures.push_back(tex);
-        } else {
-            new_game_textures.push_back(nullptr);
-        }
-    }
-}
+    printf("[scan_new_games] total:%d\n", (int)new_game_names.size());
+    fflush(stdout);
 
-void free_new_game_textures() {
-    for (auto tex : new_game_textures) {
-        if (tex) SDL_DestroyTexture(tex);
-    }
-    new_game_textures.clear();
+    new_game_textures.resize(new_game_names.size(), nullptr);
+    new_game_icon_requested.resize(new_game_names.size(), false);
+    new_game_icon_check_time.resize(new_game_names.size(), 0);
+    new_game_icon_request_time.resize(new_game_names.size(), 0);
 }
 
 void load_session_icons(SDL_Renderer* renderer) {
@@ -1174,6 +1157,44 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
         int x = grid_start_x + col * col_spacing;
         int y = grid_start_y + (row - scroll_row) * row_spacing;
 
+        bool is_visible = (y + icon_size >= 100 && y <= 380);
+
+        if (is_visible && i < (int)new_game_textures.size()) {
+            if (new_game_textures[i] == nullptr) {
+                std::string bmp_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + new_game_names[i] + ".bmp";
+                if (!new_game_icon_requested[i]) {
+                    SDL_Surface* bmp = SDL_LoadBMP(bmp_path.c_str());
+                    printf("[scan_new_games] Loading BMP: %s -> %s\n", bmp_path.c_str(), bmp ? "SUCCESS" : "FAILED");
+                    fflush(stdout);
+                    if (bmp) {
+                        SDL_SetColorKey(bmp, SDL_TRUE, SDL_MapRGB(bmp->format, 255, 0, 255));
+                        new_game_textures[i] = SDL_CreateTextureFromSurface(renderer, bmp);
+                        SDL_FreeSurface(bmp);
+                    } else {
+                        new_game_icon_requested[i] = true;
+                        new_game_icon_check_time[i] = SDL_GetTicks();
+                        new_game_icon_request_time[i] = SDL_GetTicks();
+                        sendCommandToJava(0x0D, i);
+                    }
+                } else {
+                    Uint32 now = SDL_GetTicks();
+                    if (now - new_game_icon_request_time[i] <= 5000) {
+                        if (now - new_game_icon_check_time[i] >= 200) {
+                            new_game_icon_check_time[i] = now;
+                            SDL_Surface* bmp = SDL_LoadBMP(bmp_path.c_str());
+                            if (bmp) {
+                                printf("[scan_new_games] Loading BMP: %s -> SUCCESS\n", bmp_path.c_str());
+                                fflush(stdout);
+                                SDL_SetColorKey(bmp, SDL_TRUE, SDL_MapRGB(bmp->format, 255, 0, 255));
+                                new_game_textures[i] = SDL_CreateTextureFromSurface(renderer, bmp);
+                                SDL_FreeSurface(bmp);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Draw highlight border if selected
         if (i == selected_new_game_idx) {
             SDL_Rect icon_border = { x - 4, y - 4, icon_size + 8, icon_size + 8 };
@@ -1186,21 +1207,7 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
         // Draw Icon or placeholder
         SDL_Rect dest_rect = { x, y, icon_size, icon_size };
         if (i < (int)new_game_textures.size() && new_game_textures[i] != nullptr) {
-            static int log_counter = 0;
-            if (log_counter < 10) { // limit log clutter
-                SDL_ClearError();
-                int rc_ret = SDL_RenderCopy(renderer, new_game_textures[i], NULL, &dest_rect);
-                const char* sdl_err = SDL_GetError();
-                FILE* log_file3 = fopen("/mnt/mmc/MUOS/log/freej2me_debug.log", "a");
-                if (log_file3) {
-                    fprintf(log_file3, "[draw_new_game_menu_ui] Rendering texture at index %d: %p for %s, RenderCopyRet: %d, RenderCopyError: %s\n", 
-                            i, new_game_textures[i], new_game_names[i].c_str(), rc_ret, (sdl_err && *sdl_err) ? sdl_err : "None");
-                    fclose(log_file3);
-                }
-                log_counter++;
-            } else {
-                SDL_RenderCopy(renderer, new_game_textures[i], NULL, &dest_rect);
-            }
+            SDL_RenderCopy(renderer, new_game_textures[i], NULL, &dest_rect);
         } else {
             SDL_SetRenderDrawColor(renderer, 75, 85, 105, 255);
             SDL_RenderFillRect(renderer, &dest_rect);
@@ -1683,8 +1690,8 @@ void *startCapturing(void *args)
 				
 					int key = event.jbutton.button;
 					// log key
-					printf("[sdl] key: %d %d\n", key, event.type);
-					fflush(stdout);
+					//printf("[sdl] key: %d %d\n", key, event.type);
+					//fflush(stdout);
 					// --- Intercept/Handle SELECT (Hotkey) and Menu Mode (Joystick) ---
 					if (key != M_select && event.type == SDL_JOYBUTTONDOWN) {
 						hotkey_pressed = false;

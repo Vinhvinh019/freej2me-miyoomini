@@ -479,4 +479,28 @@ public class Mobile {
 			}
 		}
 	}
+
+	public static javax.microedition.shell.MidletRuntime getRuntime() {
+		return javax.microedition.shell.MidletRuntime.getRuntime();
+	}
+
+	public static long totalMemory(Object r) {
+		return javax.microedition.shell.MidletRuntime.getRuntime().totalMemory();
+	}
+
+	public static long freeMemory(Object r) {
+		return javax.microedition.shell.MidletRuntime.getRuntime().freeMemory();
+	}
+
+	public static long maxMemory(Object r) {
+		return javax.microedition.shell.MidletRuntime.getRuntime().maxMemory();
+	}
+
+	public static void gc(Object r) {
+		javax.microedition.shell.MidletRuntime.getRuntime().gc();
+	}
+
+	public static void exit(Object r, int status) {
+		javax.microedition.shell.MidletRuntime.getRuntime().exit(status);
+	}
 }
