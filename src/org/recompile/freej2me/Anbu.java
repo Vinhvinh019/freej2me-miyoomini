@@ -356,7 +356,13 @@ public class Anbu {
 					}
 					// Keyboard is now rendered by C++ SDL2 - no drawing here
 
-					Mobile.getActivePlatform().getLCD().getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
+					BufferedImage lcdCanvas = Mobile.getActivePlatform().getLCD();
+					if (lcdCanvas != null && lcdCanvas.getRaster().getDataBuffer() instanceof java.awt.image.DataBufferInt) {
+						int[] srcPixels = ((java.awt.image.DataBufferInt) lcdCanvas.getRaster().getDataBuffer()).getData();
+						System.arraycopy(srcPixels, 0, data, 0, Math.min(srcPixels.length, data.length));
+					} else if (lcdCanvas != null) {
+						lcdCanvas.getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
+					}
 
 					if (!pendingFrameBuffers.offer(data)) {
 						freeFrameBuffers.offer(data);
@@ -396,13 +402,28 @@ public class Anbu {
 		}
 	}
 
+	private byte[] reusableFrameBytes;
+	private long preNanoTime = 0;
+
+	private byte[] getFrameBytesBuffer(int size) {
+		if (reusableFrameBytes == null || reusableFrameBytes.length != size) {
+			reusableFrameBytes = new byte[size];
+		}
+		return reusableFrameBytes;
+	}
+
 	private void processAndSendFrame(int[] data) {
 		try {
-			long last = fps - (System.currentTimeMillis() - pretime);
-			if (last > 0) {
-				Thread.sleep(last);
+			long targetNanos = 1000000000L / 60L;
+			long nowNanos = System.nanoTime();
+			if (preNanoTime != 0) {
+				long elapsedNanos = nowNanos - preNanoTime;
+				long sleepNanos = targetNanos - elapsedNanos;
+				if (sleepNanos > 1000000L) {
+					Thread.sleep(sleepNanos / 1000000L);
+				}
 			}
-			pretime = System.currentTimeMillis();
+			preNanoTime = System.nanoTime();
 
 			long nowFpsTime = System.currentTimeMillis();
 			fpsCount++;
@@ -455,37 +476,20 @@ public class Anbu {
 
 			int W = lcdWidth;
 			int H = lcdHeight;
-			byte[] frameBytes = new byte[W * H * 2];
+			byte[] frameBytes = getFrameBytesBuffer(W * H * 2);
 			if (screenRotation == 0) {
+				int ptr = 0;
 				for (int i = 0; i < data.length; i++) {
-					byte R = (byte) (data[i] >> 16);
-					byte G = (byte) (data[i] >> 8);
-					byte B = (byte) (data[i]);
-
-					R = (byte) (R >> 3);
-					G = (byte) (G >> 2);
-					B = (byte) (B >> 3);
-					short tmp = (short) (R << 11 & 0xF800
-							| G << 5 & 0x07E0
-							| B & 0x001f);
-
-					frameBytes[2 * i] = (byte) (tmp & 0x00FF);
-					frameBytes[2 * i + 1] = (byte) ((tmp >> 8) & 0x00FF);
+					int c = data[i];
+					int rgb565 = ((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F);
+					frameBytes[ptr++] = (byte) (rgb565 & 0xFF);
+					frameBytes[ptr++] = (byte) ((rgb565 >> 8) & 0xFF);
 				}
 			} else {
 				for (int y = 0; y < H; y++) {
 					for (int x = 0; x < W; x++) {
-						int rgb = data[y * W + x];
-						byte R = (byte) (rgb >> 16);
-						byte G = (byte) (rgb >> 8);
-						byte B = (byte) (rgb);
-
-						R = (byte) (R >> 3);
-						G = (byte) (G >> 2);
-						B = (byte) (B >> 3);
-						short tmp = (short) (R << 11 & 0xF800
-								| G << 5 & 0x07E0
-								| B & 0x001f);
+						int c = data[y * W + x];
+						int rgb565 = ((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F);
 
 						int dest_idx;
 						if (screenRotation == 1) {
@@ -496,8 +500,8 @@ public class Anbu {
 							dest_idx = (W - 1 - x) * H + y;
 						}
 
-						frameBytes[2 * dest_idx] = (byte) (tmp & 0x00FF);
-						frameBytes[2 * dest_idx + 1] = (byte) ((tmp >> 8) & 0x00FF);
+						frameBytes[2 * dest_idx] = (byte) (rgb565 & 0xFF);
+						frameBytes[2 * dest_idx + 1] = (byte) ((rgb565 >> 8) & 0xFF);
 					}
 				}
 			}

@@ -187,9 +187,19 @@ public class PlatformImage extends javax.microedition.lcdui.Image
 		if(height < 1) { height = 1; }
 
 		canvas = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+		if (rgb != null) {
+			if (!processAlpha) {
+				int total = Math.min(rgb.length, width * height);
+				int[] processed = new int[total];
+				for (int i = 0; i < total; i++) {
+					processed[i] = rgb[i] | 0xFF000000;
+				}
+				canvas.setRGB(0, 0, width, height, processed, 0, width);
+			} else {
+				canvas.setRGB(0, 0, width, height, rgb, 0, width);
+			}
+		}
 		createGraphics();
-
-		gc.drawRGB(rgb, 0, width, 0, 0, width, height, true);
 
 		platformImage = this;
 	}

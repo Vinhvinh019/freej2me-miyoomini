@@ -63,7 +63,7 @@ public class Display
 		serialCalls = new Vector<Runnable>(16);
 		timer = new Timer();
 		timertask = new SerialCallTimerTask();
-		timer.schedule(timertask, 0, 15);
+		timer.scheduleAtFixedRate(timertask, 0, 15);
 	}
 
 	public void callSerially(Runnable r)
