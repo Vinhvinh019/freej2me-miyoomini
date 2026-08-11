@@ -3,6 +3,18 @@
 
 #include <SDL2/SDL.h>
 #include <string>
+#include <map>
+#include <cstdio>
+
+#if __has_include(<SDL2/SDL_ttf.h>)
+#include <SDL2/SDL_ttf.h>
+#define HAS_SDL_TTF 1
+#elif __has_include(<SDL_ttf.h>)
+#include <SDL_ttf.h>
+#define HAS_SDL_TTF 1
+#else
+#define HAS_SDL_TTF 0
+#endif
 
 // 8x8 monospace bitmap font for ASCII 32..127
 // Each char is 8 bytes, where each byte is a row of 8 pixels.
@@ -120,12 +132,158 @@ inline void draw_char(SDL_Renderer* renderer, char c, int x, int y, int scale, S
     }
 }
 
+#if HAS_SDL_TTF
+// --- TTF Font Texture Cache System ---
+struct CachedTextKey {
+    std::string text;
+    int ptsize;
+    uint8_t r, g, b, a;
+
+    bool operator<(const CachedTextKey& o) const {
+        if (ptsize != o.ptsize) return ptsize < o.ptsize;
+        if (r != o.r) return r < o.r;
+        if (g != o.g) return g < o.g;
+        if (b != o.b) return b < o.b;
+        if (a != o.a) return a < o.a;
+        return text < o.text;
+    }
+};
+
+struct CachedTextValue {
+    SDL_Texture* texture = nullptr;
+    int width = 0;
+    int height = 0;
+};
+
+static std::map<CachedTextKey, CachedTextValue> g_ttf_cache;
+static TTF_Font* g_ttf_fonts[5] = { nullptr, nullptr, nullptr, nullptr, nullptr }; // index 1..4 -> sizes 8, 16, 24, 32
+const int TTF_FONT_SIZES[5] = { 0, 8, 16, 24, 32 };
+static bool g_ttf_initialized = false;
+static bool g_ttf_loaded = false;
+
+inline void init_ttf_font() {
+    if (g_ttf_initialized) return;
+    if (TTF_Init() == 0) {
+        g_ttf_initialized = true;
+        const char* font_paths[] = {
+            "font.ttf",
+            "./font.ttf",
+            "/mnt/mmc/MUOS/info/catalogue/Java J2ME/font.ttf",
+            "/mnt/mmc/MUOS/font.ttf",
+            "../font.ttf"
+        };
+        for (const char* path : font_paths) {
+            bool ok = true;
+            for (int s = 1; s <= 4; s++) {
+                g_ttf_fonts[s] = TTF_OpenFont(path, TTF_FONT_SIZES[s]);
+                if (!g_ttf_fonts[s]) { ok = false; break; }
+            }
+            if (ok) {
+                g_ttf_loaded = true;
+                printf("[TTF] Loaded font.ttf successfully (sizes 8, 16, 24, 32) from: %s\n", path);
+                fflush(stdout);
+                break;
+            } else {
+                for (int s = 1; s <= 4; s++) {
+                    if (g_ttf_fonts[s]) { TTF_CloseFont(g_ttf_fonts[s]); g_ttf_fonts[s] = nullptr; }
+                }
+            }
+        }
+        if (!g_ttf_loaded) {
+            printf("[TTF] Notice: font.ttf not found in standard paths, falling back to bitmap font.\n");
+            fflush(stdout);
+        }
+    }
+}
+
+inline void free_ttf_font() {
+    for (auto& pair : g_ttf_cache) {
+        if (pair.second.texture) {
+            SDL_DestroyTexture(pair.second.texture);
+        }
+    }
+    g_ttf_cache.clear();
+
+    for (int s = 1; s <= 4; s++) {
+        if (g_ttf_fonts[s]) { TTF_CloseFont(g_ttf_fonts[s]); g_ttf_fonts[s] = nullptr; }
+    }
+    if (g_ttf_initialized) { TTF_Quit(); g_ttf_initialized = false; }
+    g_ttf_loaded = false;
+}
+#endif
+
 inline void draw_string(SDL_Renderer* renderer, const std::string& str, int x, int y, int scale, SDL_Color color) {
+    if (str.empty()) return;
+
+#if HAS_SDL_TTF
+    if (!g_ttf_initialized) {
+        init_ttf_font();
+    }
+
+    if (g_ttf_loaded) {
+        int font_idx = scale;
+        if (font_idx < 1) font_idx = 1;
+        if (font_idx > 4) font_idx = 4;
+
+        TTF_Font* font = g_ttf_fonts[font_idx];
+        int ptsize = TTF_FONT_SIZES[font_idx];
+
+        CachedTextKey key{ str, ptsize, color.r, color.g, color.b, color.a };
+        auto it = g_ttf_cache.find(key);
+        if (it == g_ttf_cache.end()) {
+            SDL_Surface* surf = TTF_RenderUTF8_Blended(font, str.c_str(), color);
+            if (surf) {
+                SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surf);
+                int w = surf->w;
+                int h = surf->h;
+                SDL_FreeSurface(surf);
+
+                if (tex) {
+                    CachedTextValue val{ tex, w, h };
+                    g_ttf_cache[key] = val;
+                    it = g_ttf_cache.find(key);
+                }
+            }
+        }
+
+        if (it != g_ttf_cache.end() && it->second.texture) {
+            int expected_h = 8 * scale;
+            int render_y = y + (expected_h - it->second.height) / 2;
+            SDL_Rect dest = { x, render_y, it->second.width, it->second.height };
+            SDL_RenderCopy(renderer, it->second.texture, NULL, &dest);
+            return;
+        }
+    }
+#endif
+
+    // Fallback bitmap 8x8 font
     int current_x = x;
     for (char c : str) {
         draw_char(renderer, c, current_x, y, scale, color);
         current_x += 8 * scale;
     }
+}
+
+inline int get_string_width(SDL_Renderer* renderer, const std::string& str, int scale) {
+    if (str.empty()) return 0;
+#if HAS_SDL_TTF
+    if (g_ttf_loaded) {
+        int font_idx = scale;
+        if (font_idx < 1) font_idx = 1;
+        if (font_idx > 4) font_idx = 4;
+        TTF_Font* font = g_ttf_fonts[font_idx];
+        int w = 0, h = 0;
+        if (font && TTF_SizeUTF8(font, str.c_str(), &w, &h) == 0) {
+            return w;
+        }
+    }
+#endif
+    return (int)str.length() * 8 * scale;
+}
+
+inline void draw_string_centered(SDL_Renderer* renderer, const std::string& str, int center_x, int y, int scale, SDL_Color color) {
+    int w = get_string_width(renderer, str, scale);
+    draw_string(renderer, str, center_x - w / 2, y, scale, color);
 }
 
 #endif // FONT8X8_H

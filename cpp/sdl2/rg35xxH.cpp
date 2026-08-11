@@ -666,6 +666,7 @@ void rot2(unsigned char* src,unsigned char*dest,int w,int h)
 
 // --- Menu State and UI Drawing in C++ ---
 bool menu_active = false;
+static Uint32 last_menu_input_time = 0;
 int c_menuSelectedIndex = 0;
 int c_rotation = 0;
 float c_speedMultiplier = 1.0f;
@@ -1002,10 +1003,10 @@ void draw_confirm_dialog(SDL_Renderer* renderer) {
     // --- LEFT SIDE: Text Information (x = 100..400) ---
     std::string title = "";
     if (confirm_dialog_type == CONFIRM_CLOSE_GAME) {
-        title = "DONG GAME DANG CHAY?";
+        title = "ĐÓNG GAME ĐANG CHẠY?";
         draw_string(renderer, title, 100, 170, 1, gold);
     } else if (confirm_dialog_type == CONFIRM_DELETE_GAME) {
-        title = "XOA GAME KHOI MENU?";
+        title = "XÓA GAME KHỎI MENU?";
         draw_string(renderer, title, 100, 170, 1, red);
     }
 
@@ -1021,7 +1022,7 @@ void draw_confirm_dialog(SDL_Renderer* renderer) {
     }
 
     // Hint instruction at bottom left
-    draw_string(renderer, "Up/Down: Chon  A: Chon  B: Huy", 100, 295, 1, SDL_Color{160, 160, 160, 255});
+    draw_string(renderer, "Lên/Xuống: Chọn  A: Chọn  B: Hủy", 100, 295, 1, SDL_Color{160, 160, 160, 255});
 
     // --- RIGHT SIDE: Stacked Buttons at 60% size (x = 425..545, width = 120, height = 36) ---
     // Top button: Confirm (Xác nhận), Bottom button: Cancel (Hủy)
@@ -1041,20 +1042,16 @@ void draw_confirm_dialog(SDL_Renderer* renderer) {
         SDL_Rect highlight_inner = { 426, 173, 118, 34 };
         SDL_RenderDrawRect(renderer, &highlight_inner);
 
-        std::string ok_text = (confirm_dialog_type == CONFIRM_DELETE_GAME) ? "XOA" : "DONG";
-        int ok_text_w = ok_text.length() * 8 * 2;
-        int ok_x = 425 + (120 - ok_text_w) / 2;
-        draw_string(renderer, ok_text, ok_x, 182, 2, gold);
+        std::string ok_text = (confirm_dialog_type == CONFIRM_DELETE_GAME) ? "XÓA" : "ĐÓNG";
+        draw_string_centered(renderer, ok_text, 485, 182, 2, gold);
     } else {
         SDL_SetRenderDrawColor(renderer, 40, 50, 70, 255);
         SDL_RenderFillRect(renderer, &btn_ok);
         SDL_SetRenderDrawColor(renderer, 80, 100, 130, 255);
         SDL_RenderDrawRect(renderer, &btn_ok);
 
-        std::string ok_text = (confirm_dialog_type == CONFIRM_DELETE_GAME) ? "XOA" : "DONG";
-        int ok_text_w = ok_text.length() * 8 * 2;
-        int ok_x = 425 + (120 - ok_text_w) / 2;
-        draw_string(renderer, ok_text, ok_x, 182, 2, white);
+        std::string ok_text = (confirm_dialog_type == CONFIRM_DELETE_GAME) ? "XÓA" : "ĐÓNG";
+        draw_string_centered(renderer, ok_text, 485, 182, 2, white);
     }
 
     // 2. Draw Cancel button (Bottom)
@@ -1066,20 +1063,16 @@ void draw_confirm_dialog(SDL_Renderer* renderer) {
         SDL_Rect highlight_inner = { 426, 223, 118, 34 };
         SDL_RenderDrawRect(renderer, &highlight_inner);
 
-        std::string cancel_text = "HUY";
-        int cancel_text_w = cancel_text.length() * 8 * 2;
-        int cancel_x = 425 + (120 - cancel_text_w) / 2;
-        draw_string(renderer, cancel_text, cancel_x, 232, 2, gold);
+        std::string cancel_text = "HỦY";
+        draw_string_centered(renderer, cancel_text, 485, 232, 2, gold);
     } else {
         SDL_SetRenderDrawColor(renderer, 40, 50, 70, 255);
         SDL_RenderFillRect(renderer, &btn_cancel);
         SDL_SetRenderDrawColor(renderer, 80, 100, 130, 255);
         SDL_RenderDrawRect(renderer, &btn_cancel);
 
-        std::string cancel_text = "HUY";
-        int cancel_text_w = cancel_text.length() * 8 * 2;
-        int cancel_x = 425 + (120 - cancel_text_w) / 2;
-        draw_string(renderer, cancel_text, cancel_x, 232, 2, white);
+        std::string cancel_text = "HỦY";
+        draw_string_centered(renderer, cancel_text, 485, 232, 2, white);
     }
 }
 
@@ -1103,8 +1096,7 @@ void draw_menu_ui(SDL_Renderer* renderer) {
     SDL_Color gray = { 180, 180, 180, 255 };
 
     // Header
-    // "CAU HINH HE THONG" (17 chars) -> at scale 2: 17 * 8 * 2 = 272. Center: (640 - 272) / 2 = 184
-    draw_string(renderer, "CAU HINH HE THONG", 184, 38, 2, gold);
+    draw_string_centered(renderer, "CẤU HÌNH HỆ THỐNG", 320, 38, 2, gold);
 
     // Game Selector Row (on top, index 0)
     if (c_menuSelectedIndex == 0) {
@@ -1155,7 +1147,7 @@ void draw_menu_ui(SDL_Renderer* renderer) {
             SDL_SetRenderDrawColor(renderer, 200, 200, 200, 255);
             SDL_RenderDrawRect(renderer, &dest_rect);
             
-            draw_string(renderer, "+", x + (icon_size - 16) / 2, icon_y + (icon_size - 16) / 2, 2, white);
+            draw_string_centered(renderer, "+", x + icon_size / 2, icon_y + (icon_size - 16) / 2, 2, white);
         } else {
             int sess_idx = i - 1;
             SDL_Rect dest_rect = { x, icon_y, icon_size, icon_size };
@@ -1174,7 +1166,7 @@ void draw_menu_ui(SDL_Renderer* renderer) {
                     label = "G" + std::to_string(sess_idx + 1);
                 }
                 if (label.length() > 3) label = label.substr(0, 3);
-                draw_string(renderer, label, x + (icon_size - label.length() * 8) / 2, icon_y + (icon_size - 16) / 2, 1, white);
+                draw_string_centered(renderer, label, x + icon_size / 2, icon_y + (icon_size - 16) / 2, 1, white);
             }
         }
     }
@@ -1182,22 +1174,18 @@ void draw_menu_ui(SDL_Renderer* renderer) {
 
     // Display the currently selected game name below the icons row
     if (c_switcherIndex == 0) {
-        std::string sel_game_name = "CHAY GAME MOI (+)";
-        int text_width = sel_game_name.length() * 8;
-        int text_x = (640 - text_width) / 2;
-        draw_string(renderer, sel_game_name, text_x, 158, 1, cyan);
+        std::string sel_game_name = "CHẠY GAME MỚI (+)";
+        draw_string_centered(renderer, sel_game_name, 320, 158, 1, cyan);
     } else {
         int sess_idx = c_switcherIndex - 1;
         if (sess_idx >= 0 && sess_idx < (int)c_sessionNames.size()) {
             std::string sel_game_name = c_sessionNames[sess_idx];
-            int text_width = sel_game_name.length() * 8;
-            int text_x = (640 - text_width) / 2;
-            draw_string(renderer, sel_game_name, text_x, 158, 1, cyan);
+            draw_string_centered(renderer, sel_game_name, 320, 158, 1, cyan);
         }
     }
 
     // Prepare settings values
-    std::string rotation_str = std::to_string(c_rotation * 90) + " deg";
+    std::string rotation_str = std::to_string(c_rotation * 90) + " độ";
     char speed_buf[32];
     if (c_speedMultiplier == (int)c_speedMultiplier) {
         sprintf(speed_buf, "x%d", (int)c_speedMultiplier);
@@ -1205,10 +1193,10 @@ void draw_menu_ui(SDL_Renderer* renderer) {
         sprintf(speed_buf, "x%.1f", c_speedMultiplier);
     }
     std::string speed_str = speed_buf;
-    std::string quality_str = (c_scaleQuality == 1) ? "Bat" : "Tat";
-    std::string showkey_str = c_showKey ? "Bat" : "Tat";
-    std::string showfps_str = (c_showFpsPosition > 0) ? ("Vi tri " + std::to_string(c_showFpsPosition)) : "Tat";
-    std::string runinbg_str = c_runInBackground ? "Bat" : "Tat";
+    std::string quality_str = (c_scaleQuality == 1) ? "Bật" : "Tắt";
+    std::string showkey_str = c_showKey ? "Bật" : "Tắt";
+    std::string showfps_str = (c_showFpsPosition > 0) ? ("Vị trí " + std::to_string(c_showFpsPosition)) : "Tắt";
+    std::string runinbg_str = c_runInBackground ? "Bật" : "Tắt";
 
     struct MenuItem {
         std::string label;
@@ -1217,13 +1205,13 @@ void draw_menu_ui(SDL_Renderer* renderer) {
 
     MenuItem items[] = {
         { "", "" }, // 0: Game Switcher (drawn above)
-        { "Xoay man hinh", rotation_str },
-        { "Toc do game", speed_str },
-        { "Muot hinh anh", quality_str },
-        { "Hien thi ma phim", showkey_str },
-        { "Hien thi FPS", showfps_str },
-        { "Chay duoi nen", runinbg_str },
-        { "Thiet lap phim", "[Nhan Start]" }
+        { "Xoay màn hình", rotation_str },
+        { "Tốc độ game", speed_str },
+        { "Mượt hình ảnh", quality_str },
+        { "Hiển thị mã phím", showkey_str },
+        { "Hiển thị FPS", showfps_str },
+        { "Chạy ẩn dưới nền", runinbg_str },
+        { "Thiết lập bàn phím", "[Nhấn Start]" }
     };
 
     // Draw remaining setting rows (indices 1 to 7)
@@ -1239,18 +1227,18 @@ void draw_menu_ui(SDL_Renderer* renderer) {
             SDL_RenderDrawRect(renderer, &select_rect);
             
             draw_string(renderer, items[i].label, 60, y, 2, gold);
-            draw_string(renderer, "<" + items[i].value + ">", 350, y, 2, cyan);
+            draw_string(renderer, "<" + items[i].value + ">", 380, y, 2, cyan);
         } else {
             draw_string(renderer, items[i].label, 60, y, 2, white);
-            draw_string(renderer, items[i].value, 350, y, 2, white);
+            draw_string(renderer, items[i].value, 380, y, 2, white);
         }
     }
 
     // Footer
     if (c_menuSelectedIndex == 0 && c_switcherIndex > 0) {
-        draw_string(renderer, "Select/B: Tat | Y: Dong game | Start: Xong", 152, 425, 1, gray);
+        draw_string_centered(renderer, "Select/B: Tắt | Y: Đóng game | Start: Xong", 320, 425, 1, gray);
     } else {
-        draw_string(renderer, "Select/B: Tat | Start: Xong", 216, 425, 1, gray);
+        draw_string_centered(renderer, "Select/B: Tắt | Start: Xong", 320, 425, 1, gray);
     }
 
     // Draw confirmation dialog overlay if active
@@ -1277,8 +1265,8 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
 
     // Title
 	std::string dir_name = c_rootPath.substr(c_rootPath.substr(0, c_rootPath.length() - 1).find_last_of('/'));
-    draw_string(renderer, "RUN NEW GAME: "+dir_name, 40, 40, 2, gold);
-    draw_string(renderer, "Up/Down/Left/Right: Chon | A: Chay | Y: Xoa | Select/B: Lai", 80, 65, 1, gray);
+    draw_string(renderer, "CHẠY GAME MỚI: "+dir_name, 40, 40, 2, gold);
+    draw_string(renderer, "D-Pad: Chọn | A: Chạy | Y: Xóa | Select/B: Trở lại", 80, 65, 1, gray);
 
     // Viewport clip for vertical grid scrolling
     SDL_Rect clip_rect = { 40, 85, 560, 310 };
@@ -1366,7 +1354,7 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
 
             std::string label = new_game_names[i];
             if (label.length() > 3) label = label.substr(0, 3);
-            draw_string(renderer, label, x + (icon_size - label.length() * 8) / 2, y + (icon_size - 16) / 2, 1, white);
+            draw_string_centered(renderer, label, x + icon_size / 2, y + (icon_size - 16) / 2, 1, white);
         }
 
         // Draw Play Icon Overlay if game is already running
@@ -1409,9 +1397,7 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
     // Display selected game name at the bottom of the sub-menu box
     if (selected_new_game_idx >= 0 && selected_new_game_idx < (int)new_game_names.size()) {
         std::string sel_game_name = new_game_names[selected_new_game_idx];
-        int text_width = sel_game_name.length() * 8;
-        int text_x = (640 - text_width) / 2;
-        draw_string(renderer, sel_game_name, text_x, 405, 1, cyan);
+        draw_string_centered(renderer, sel_game_name, 320, 405, 1, cyan);
     }
 
     // Draw confirmation dialog overlay if active
@@ -1870,6 +1856,12 @@ void *startCapturing(void *args)
 
 					if (menu_active) {
 						if (event.type == SDL_JOYBUTTONDOWN) {
+							Uint32 now_ticks = SDL_GetTicks();
+							if (now_ticks - last_menu_input_time < 130) {
+								break; // Ignore duplicate / rapid repeat input event (< 130ms)
+							}
+							last_menu_input_time = now_ticks;
+
 							if (confirm_dialog_type != CONFIRM_NONE) {
 								if (key == M_UP || key == M_LEFT) {
 									confirm_selected_option = 1; // Top button (Xác nhận)
