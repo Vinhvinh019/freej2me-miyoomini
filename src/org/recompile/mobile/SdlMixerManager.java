@@ -146,7 +146,7 @@ public class SdlMixerManager{
 	
 	public void deallocate()//释放内存
 	{
-		if (currentMusicHandle != 0) {
+		if (currentMusicHandle > 0) {
 			sdlMixerStopMusic();//先close
             sdlMixerFreeMusic(currentMusicHandle);//再释放
             currentMusicHandle = 0;

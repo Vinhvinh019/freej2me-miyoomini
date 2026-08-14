@@ -159,7 +159,6 @@ JNIEXPORT jlong JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerLoadMi
         return -1;
     }
     
-    printf("📂 加载MIDI文件: %s\n", path);
     
     // 加载音乐
 	Mix_Music* music = Mix_LoadMUS(path);
@@ -170,8 +169,6 @@ JNIEXPORT jlong JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerLoadMi
 		return -1;
 	}
 	jlong musicHandle = (jlong)(intptr_t)music;
-    
-    printf("✓ MIDI文件加载成功\n");
 	
 	
 	
@@ -221,8 +218,6 @@ JNIEXPORT jlong JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerLoadWa
         return -1;
     }
     
-    printf("📂 加载WAV文件: %s\n", path);
-    
     // 加载音乐
 	Mix_Chunk* music = Mix_LoadWAV(path);
 	// 释放Java字符串
@@ -232,9 +227,6 @@ JNIEXPORT jlong JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerLoadWa
 		return -1;
 	}
 	jlong musicHandle = (jlong)(intptr_t)music;
-    
-    printf("✓ WAV文件加载成功\n");
-    
     return musicHandle;
 }
 
@@ -269,9 +261,7 @@ JNIEXPORT jint JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerPlayMus
 		Mix_HookMusicFinished(NULL);
         CHECK_MIX_ERROR("Mix_PlayMusic");
         return -1;
-    }
-    
-    printf("🎵 播放开始 (loops=%d)\n", loops);
+    } 
     return 0;
 }
 
@@ -298,7 +288,6 @@ JNIEXPORT jint JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerPlayWav
         return -1;
     }
     
-    printf("🎵 音效播放开始 (loops=%d)\n", loops);
     return 0;
 }
 
@@ -308,13 +297,11 @@ JNIEXPORT jint JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerPlayWav
 JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerPauseMusic
   (JNIEnv *env, jobject obj) {
     Mix_PauseMusic();
-    printf("⏸ 音乐已暂停\n");
 }
 
 JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerPauseWav
   (JNIEnv *env, jobject obj) {
     Mix_Pause(0);
-    printf("⏸ 音效已暂停\n");
 }
 
 
@@ -324,13 +311,11 @@ JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerPauseWa
 JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerResumeMusic
   (JNIEnv *env, jobject obj) {
     Mix_ResumeMusic();
-    printf("▶ 音乐已恢复\n");
 }
 
 JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerResumeWav
   (JNIEnv *env, jobject obj) {
     Mix_Resume(0);
-    printf("▶ 音效已恢复\n");
 }
 
 
@@ -340,13 +325,11 @@ JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerResumeW
 JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerStopMusic
   (JNIEnv *env, jobject obj) {
     Mix_HaltMusic();
-    printf("⏹ 音乐已停止\n");
 }
 
 JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerStopWav
   (JNIEnv *env, jobject obj) {
     Mix_HaltChannel(0);
-    printf("⏹ 音效已停止\n");
 }
 
 /**
@@ -374,7 +357,6 @@ JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerSetVolu
     
     Mix_VolumeMusic(volume);
     currentVolume = volume;
-    printf("🔊 音量设置为: %d/128\n", volume);
 }
 
 JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerSetVolumeWav
@@ -386,7 +368,6 @@ JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerSetVolu
     
     Mix_Volume(0, volume); 
     currentVolume = volume;
-    printf("🔊 音效音量设置为: %d/128\n", volume);
 }
 
 /**
@@ -422,7 +403,6 @@ JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerFreeMus
     
     Mix_Music* music = (Mix_Music*)(intptr_t)musicHandle;
     Mix_FreeMusic(music);
-    printf("🗑 音乐资源已释放\n");
 }
 
 JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerFreeWav
@@ -434,7 +414,6 @@ JNIEXPORT void JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerFreeWav
     
     Mix_Chunk* music = (Mix_Chunk*)(intptr_t)musicHandle;
     Mix_FreeChunk(music);
-    printf("🗑 音效资源已释放\n");
 }
 
 /**
