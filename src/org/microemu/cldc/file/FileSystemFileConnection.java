@@ -139,12 +139,13 @@ public class FileSystemFileConnection implements FileConnection {
 	}
 
 	private String getFsRoot() {
-		/* if (root.equalsIgnoreCase(FC_ROOTS[1])) {
-			return Config.getFsExternalDir();
+		if (Mobile.getPlatform() != null && Mobile.getPlatform().rootPath != null && !Mobile.getPlatform().rootPath.isEmpty()) {
+			return Mobile.getPlatform().rootPath;
 		}
-		return Config.getFsInternalDir(); */
-		return Mobile.getPlatform().rootPath;
-		//return "/storage/roms/j2me/";
+		if (javax.microedition.midlet.MIDlet.gameFileDir != null && !javax.microedition.midlet.MIDlet.gameFileDir.isEmpty()) {
+			return javax.microedition.midlet.MIDlet.gameFileDir;
+		}
+		return "./";
 	}
 
 	private static String getRoot(String path) {

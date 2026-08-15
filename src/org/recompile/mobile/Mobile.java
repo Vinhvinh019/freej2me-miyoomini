@@ -355,12 +355,18 @@ public class Mobile {
 	}
 
 	public static void switchToSession(int targetIndex) {
-		if (targetIndex < 0 || targetIndex >= sessions.size() || targetIndex == activeSessionIndex) {
+		if (targetIndex < 0 || targetIndex >= sessions.size()) {
+			return;
+		}
+
+		GameSession target = sessions.get(targetIndex);
+		if (targetIndex == activeSessionIndex && platform == target.platform) {
 			return;
 		}
 
 		// 1. Save current active session
-		if (activeSessionIndex >= 0 && activeSessionIndex < sessions.size()) {
+		if (activeSessionIndex >= 0 && activeSessionIndex < sessions.size()
+				&& platform == sessions.get(activeSessionIndex).platform) {
 			GameSession current = sessions.get(activeSessionIndex);
 			sessions.set(activeSessionIndex, new GameSession(
 					current.jarPath, current.appName, platform, display, platform.loader,
@@ -378,7 +384,6 @@ public class Mobile {
 		}
 
 		// 2. Load target session
-		GameSession target = sessions.get(targetIndex);
 		activeSessionIndex = targetIndex;
 
 		// 3. Swap the active references
@@ -386,7 +391,9 @@ public class Mobile {
 		display = target.display;
 		javax.microedition.lcdui.Display.display = target.display;
 		javax.microedition.midlet.MIDlet.properties = target.properties;
-		javax.microedition.midlet.MIDlet.gameFileDir = target.platform.gameFileDir;
+		if (target.platform != null) {
+			javax.microedition.midlet.MIDlet.gameFileDir = target.platform.gameFileDir;
+		}
 
 		// 4. Resume the new active game
 		if (platform != null) {
@@ -400,7 +407,29 @@ public class Mobile {
 
 			// Refresh screen drawing
 			if (display != null && display.getCurrent() != null) {
-				display.setCurrent(display.getCurrent());
+				javax.microedition.lcdui.Displayable cur = display.getCurrent();
+				display.setCurrent(cur);
+				if (cur instanceof javax.microedition.lcdui.Canvas) {
+					((javax.microedition.lcdui.Canvas) cur).repaint();
+				}
+			}
+
+			// Send dummy key events and queue a post-key repaint to handle games that only
+			// update on key input
+			try {
+				platform.keyPressed(0);
+				platform.keyReleased(0);
+				if (display != null) {
+					display.callSerially(new Runnable() {
+						public void run() {
+							if (display != null && display.getCurrent() instanceof javax.microedition.lcdui.Canvas) {
+								((javax.microedition.lcdui.Canvas) display.getCurrent()).repaint();
+							}
+						}
+					});
+				}
+			} catch (Throwable t) {
+				t.printStackTrace();
 			}
 		}
 
@@ -409,7 +438,8 @@ public class Mobile {
 	}
 
 	public static synchronized void closeSession(int index) {
-		if (index < 0 || index >= sessions.size()) return;
+		if (index < 0 || index >= sessions.size())
+			return;
 
 		GameSession sessionToClose = sessions.get(index);
 		System.out.println("[SessionManager] Closing session " + index + ": " + sessionToClose.appName);
@@ -426,18 +456,21 @@ public class Mobile {
 			}
 		}
 
-		sessions.remove(index);
+		boolean alreadyRemoved = !sessions.contains(sessionToClose);
+		if (!alreadyRemoved) {
+			sessions.remove(sessionToClose);
 
-		if (sessions.isEmpty()) {
-			activeSessionIndex = -1;
-			platform = null;
-			display = null;
-		} else {
-			if (activeSessionIndex == index) {
-				int nextIdx = Math.min(index, sessions.size() - 1);
-				switchToSession(nextIdx);
-			} else if (activeSessionIndex > index) {
-				activeSessionIndex--;
+			if (sessions.isEmpty()) {
+				activeSessionIndex = -1;
+				platform = null;
+				display = null;
+			} else {
+				if (activeSessionIndex == index) {
+					int nextIdx = Math.min(index, sessions.size() - 1);
+					switchToSession(nextIdx);
+				} else if (activeSessionIndex > index) {
+					activeSessionIndex--;
+				}
 			}
 		}
 		saveStateFile();
@@ -446,12 +479,14 @@ public class Mobile {
 	public static void loadAndSwitchToJar(final String jarPath) {
 
 		try {
-			// If the game is already open in an existing session, switch to it (compare only by filename)
+			// If the game is already open in an existing session, switch to it (compare
+			// only by filename)
 			String targetFilename = new java.io.File(jarPath).getName();
 			for (int i = 0; i < sessions.size(); i++) {
 				String sessFilename = new java.io.File(sessions.get(i).jarPath).getName();
 				if (sessFilename.equalsIgnoreCase(targetFilename)) {
-					System.out.println("[SessionManager] Game already running. Switching to existing session: " + sessions.get(i).appName);
+					System.out.println("[SessionManager] Game already running. Switching to existing session: "
+							+ sessions.get(i).appName);
 					switchToSession(i);
 					return;
 				}
@@ -489,6 +524,12 @@ public class Mobile {
 			if (newPlatform.loadJar(jarPath)) {
 				// Run the JAR
 				if (!newPlatform.runJar()) {
+					if (newPlatform.loader != null) {
+						try {
+							newPlatform.loader.destroy();
+						} catch (Throwable t) {
+						}
+					}
 					org.recompile.freej2me.Anbu.OverlayText.show("Can't run this game!");
 					if (activeSessionIndex >= 0) {
 						switchToSession(activeSessionIndex);
@@ -498,6 +539,12 @@ public class Mobile {
 				}
 			} else {
 				System.out.println("[SessionManager] Failed to load JAR: " + jarPath);
+				if (newPlatform.loader != null) {
+					try {
+						newPlatform.loader.destroy();
+					} catch (Throwable t) {
+					}
+				}
 				org.recompile.freej2me.Anbu.OverlayText.show("Can't run this game!");
 				// Revert to old active session
 				if (activeSessionIndex >= 0) {

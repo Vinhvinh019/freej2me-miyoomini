@@ -17,6 +17,7 @@ To compile : g++ -std=c++11 -lSDL2 -lpthread -lfreeimage -o anbu anbu.cpp
 #include "font8x8.h"
 #include <dirent.h>
 #include <algorithm>
+#include <sys/stat.h>
 
 #define M_A 3
 #define M_B 4
@@ -681,6 +682,7 @@ std::vector<SDL_Texture*> c_sessionTextures;
 
 int c_switcherIndex = 0;
 bool new_game_menu_active = false;
+bool move_game_dialog_active = false;
 int selected_new_game_idx = 0;
 std::vector<std::string> new_game_files;
 std::vector<std::string> new_game_names;
@@ -851,6 +853,7 @@ void open_menu() {
     c_switcherIndex = c_sessionIndex + 1;
     c_menuSelectedIndex = 0;
     new_game_menu_active = false;
+    move_game_dialog_active = false;
     menu_active = true;
     sendCommandToJava(0x01, 0); // CMD_OPEN_MENU
 }
@@ -858,6 +861,7 @@ void open_menu() {
 void apply_and_close_menu() {
     menu_active = false;
     new_game_menu_active = false;
+    move_game_dialog_active = false;
     free_session_icons();
     free_new_game_textures();
     
@@ -895,6 +899,7 @@ void apply_and_close_menu() {
 void cancel_and_close_menu() {
     menu_active = false;
     new_game_menu_active = false;
+    move_game_dialog_active = false;
     free_session_icons();
     free_new_game_textures();
     
@@ -976,6 +981,255 @@ ConfirmType confirm_dialog_type = CONFIRM_NONE;
 int confirm_target_idx = -1;
 std::string confirm_target_name = "";
 int confirm_selected_option = 1; // 0: Huy, 1: Dong Y
+
+bool move_file(const std::string& src, const std::string& dst) {
+    if (rename(src.c_str(), dst.c_str()) == 0) {
+        return true;
+    }
+    FILE* in = fopen(src.c_str(), "rb");
+    if (!in) return false;
+    FILE* out = fopen(dst.c_str(), "wb");
+    if (!out) {
+        fclose(in);
+        return false;
+    }
+    char buf[8192];
+    size_t bytes;
+    while ((bytes = fread(buf, 1, sizeof(buf), in)) > 0) {
+        fwrite(buf, 1, bytes, out);
+    }
+    fclose(in);
+    fclose(out);
+    remove(src.c_str());
+    return true;
+}
+
+// move_game_dialog_active declared above
+int selected_folder_idx = 0;
+int move_target_game_idx = -1;
+std::string move_target_game_name = "";
+std::vector<std::string> sibling_folder_names;
+std::vector<std::string> sibling_folder_paths;
+
+void open_move_game_dialog(int target_idx) {
+    if (target_idx < 0 || target_idx >= (int)new_game_files.size()) return;
+
+    move_target_game_idx = target_idx;
+    move_target_game_name = new_game_names[target_idx];
+    sibling_folder_names.clear();
+    sibling_folder_paths.clear();
+    selected_folder_idx = 0;
+
+    std::string root = c_rootPath;
+    if (root.empty()) {
+        root = "/mnt/mmc/ROMS/J2ME";
+    }
+    while (root.length() > 1 && (root.back() == '/' || root.back() == '\\')) {
+        root.pop_back();
+    }
+
+    std::string parent_path = ".";
+    std::string current_dir_name = root;
+    size_t pos = root.find_last_of("/\\");
+    if (pos != std::string::npos) {
+        parent_path = root.substr(0, pos);
+        if (parent_path.empty()) parent_path = "/";
+        current_dir_name = root.substr(pos + 1);
+    }
+
+    DIR* dir = opendir(parent_path.c_str());
+    if (dir) {
+        struct dirent* entry;
+        while ((entry = readdir(dir)) != NULL) {
+            std::string name = entry->d_name;
+            if (name == "." || name == "..") continue;
+
+            std::string full_path = (parent_path == "/") ? ("/" + name) : (parent_path + "/" + name);
+            struct stat st;
+            if (stat(full_path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+                if (name != current_dir_name) {
+                    sibling_folder_names.push_back(name);
+                    sibling_folder_paths.push_back(full_path);
+                }
+            }
+        }
+        closedir(dir);
+    }
+
+    std::vector<std::pair<std::string, std::string>> paired;
+    for (size_t i = 0; i < sibling_folder_names.size(); i++) {
+        paired.push_back({sibling_folder_names[i], sibling_folder_paths[i]});
+    }
+    std::sort(paired.begin(), paired.end());
+
+    sibling_folder_names.clear();
+    sibling_folder_paths.clear();
+    for (const auto& p : paired) {
+        sibling_folder_names.push_back(p.first);
+        sibling_folder_paths.push_back(p.second);
+    }
+
+    move_game_dialog_active = true;
+}
+
+void execute_move_game() {
+    if (move_target_game_idx < 0 || move_target_game_idx >= (int)new_game_files.size()) {
+        move_game_dialog_active = false;
+        return;
+    }
+    if (selected_folder_idx < 0 || selected_folder_idx >= (int)sibling_folder_paths.size()) {
+        move_game_dialog_active = false;
+        return;
+    }
+
+    std::string filename = new_game_files[move_target_game_idx];
+    std::string game_name = new_game_names[move_target_game_idx];
+
+    std::string src_dir = c_rootPath;
+    if (src_dir.empty()) src_dir = "/mnt/mmc/ROMS/J2ME";
+    while (src_dir.length() > 1 && (src_dir.back() == '/' || src_dir.back() == '\\')) {
+        src_dir.pop_back();
+    }
+
+    std::string target_dir = sibling_folder_paths[selected_folder_idx];
+
+    std::string src_jar = src_dir + "/" + filename;
+    std::string dst_jar = target_dir + "/" + filename;
+
+    if (!move_file(src_jar, dst_jar)) {
+        printf("[execute_move_game] Failed to move %s to %s\n", src_jar.c_str(), dst_jar.c_str());
+        fflush(stdout);
+    } else {
+        printf("[execute_move_game] Moved %s to %s\n", src_jar.c_str(), dst_jar.c_str());
+        fflush(stdout);
+
+        std::string bmp_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + game_name + ".bmp";
+        remove(bmp_path.c_str());
+        std::string png_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/" + game_name + ".png";
+        remove(png_path.c_str());
+    }
+
+    // Check if this game is currently running in any session
+    for (int i = 0; i < (int)c_sessionNames.size(); i++) {
+        if (c_sessionNames[i] == game_name) {
+            sendCommandToJava(0x0E, i); // CMD_CLOSE_GAME_SESSION
+            c_sessionNames.erase(c_sessionNames.begin() + i);
+            if (i < (int)c_sessionTextures.size()) {
+                if (c_sessionTextures[i]) SDL_DestroyTexture(c_sessionTextures[i]);
+                c_sessionTextures.erase(c_sessionTextures.begin() + i);
+            }
+            c_sessionCount = (int)c_sessionNames.size();
+            if (c_switcherIndex > c_sessionCount) {
+                c_switcherIndex = c_sessionCount;
+            }
+            break;
+        }
+    }
+
+    if (move_target_game_idx < (int)new_game_textures.size()) {
+        if (new_game_textures[move_target_game_idx]) {
+            SDL_DestroyTexture(new_game_textures[move_target_game_idx]);
+        }
+        new_game_textures.erase(new_game_textures.begin() + move_target_game_idx);
+    }
+    new_game_files.erase(new_game_files.begin() + move_target_game_idx);
+    new_game_names.erase(new_game_names.begin() + move_target_game_idx);
+    if (move_target_game_idx < (int)new_game_icon_requested.size()) {
+        new_game_icon_requested.erase(new_game_icon_requested.begin() + move_target_game_idx);
+    }
+    if (move_target_game_idx < (int)new_game_icon_check_time.size()) {
+        new_game_icon_check_time.erase(new_game_icon_check_time.begin() + move_target_game_idx);
+    }
+    if (move_target_game_idx < (int)new_game_icon_request_time.size()) {
+        new_game_icon_request_time.erase(new_game_icon_request_time.begin() + move_target_game_idx);
+    }
+
+    if (new_game_files.empty()) {
+        selected_new_game_idx = 0;
+    } else if (selected_new_game_idx >= (int)new_game_files.size()) {
+        selected_new_game_idx = (int)new_game_files.size() - 1;
+    }
+
+    move_game_dialog_active = false;
+}
+
+void draw_move_game_dialog(SDL_Renderer* renderer) {
+    if (!move_game_dialog_active) return;
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 195);
+    SDL_RenderFillRect(renderer, NULL);
+
+    SDL_Rect box = { 70, 80, 500, 320 };
+    SDL_SetRenderDrawColor(renderer, 25, 32, 48, 250);
+    SDL_RenderFillRect(renderer, &box);
+    SDL_SetRenderDrawColor(renderer, 0, 220, 255, 255);
+    SDL_RenderDrawRect(renderer, &box);
+    SDL_Rect inner_box = { 72, 82, 496, 316 };
+    SDL_SetRenderDrawColor(renderer, 50, 70, 100, 255);
+    SDL_RenderDrawRect(renderer, &inner_box);
+
+    SDL_Color gold = { 255, 215, 0, 255 };
+    SDL_Color white = { 255, 255, 255, 255 };
+    SDL_Color cyan = { 0, 220, 255, 255 };
+    SDL_Color gray = { 160, 160, 160, 255 };
+
+    draw_string(renderer, "CHUYỂN GAME SANG THƯ MỤC KHÁC", 90, 95, 1, gold);
+
+    std::string name_disp = "Game: " + move_target_game_name;
+    if (name_disp.length() > 42) name_disp = name_disp.substr(0, 39) + "...";
+    draw_string(renderer, name_disp, 90, 115, 1, cyan);
+
+    SDL_SetRenderDrawColor(renderer, 60, 80, 110, 255);
+    SDL_RenderDrawLine(renderer, 90, 133, 550, 133);
+
+    SDL_Rect list_area = { 90, 140, 460, 210 };
+    SDL_SetRenderDrawColor(renderer, 18, 24, 36, 255);
+    SDL_RenderFillRect(renderer, &list_area);
+    SDL_SetRenderDrawColor(renderer, 45, 60, 85, 255);
+    SDL_RenderDrawRect(renderer, &list_area);
+
+    if (sibling_folder_names.empty()) {
+        draw_string_centered(renderer, "Không tìm thấy thư mục cùng cấp!", 320, 230, 1, gray);
+    } else {
+        int item_height = 36;
+        int max_items = 5;
+        int scroll_offset = 0;
+        if (selected_folder_idx >= max_items) {
+            scroll_offset = selected_folder_idx - max_items + 1;
+        }
+
+        SDL_RenderSetClipRect(renderer, &list_area);
+
+        for (int i = scroll_offset; i < std::min((int)sibling_folder_names.size(), scroll_offset + max_items); i++) {
+            int item_y = 145 + (i - scroll_offset) * item_height;
+            SDL_Rect item_rect = { 95, item_y, 450, item_height - 4 };
+
+            bool is_sel = (i == selected_folder_idx);
+            if (is_sel) {
+                SDL_SetRenderDrawColor(renderer, 35, 100, 160, 255);
+                SDL_RenderFillRect(renderer, &item_rect);
+                SDL_SetRenderDrawColor(renderer, 255, 215, 0, 255);
+                SDL_RenderDrawRect(renderer, &item_rect);
+                SDL_Rect inner_sel = { 96, item_y + 1, 448, item_height - 6 };
+                SDL_RenderDrawRect(renderer, &inner_sel);
+            } else {
+                SDL_SetRenderDrawColor(renderer, 28, 36, 52, 255);
+                SDL_RenderFillRect(renderer, &item_rect);
+                SDL_SetRenderDrawColor(renderer, 50, 65, 90, 255);
+                SDL_RenderDrawRect(renderer, &item_rect);
+            }
+
+            std::string folder_disp = "[DIR] " + sibling_folder_names[i];
+            if (folder_disp.length() > 40) folder_disp = folder_disp.substr(0, 37) + "...";
+            draw_string(renderer, folder_disp, 110, item_y + 8, 1, is_sel ? gold : white);
+        }
+
+        SDL_RenderSetClipRect(renderer, NULL);
+    }
+
+    draw_string(renderer, "Lên/Xuống: Chọn | A: Chuyển | B/Select: Hủy", 90, 365, 1, gray);
+}
 
 void draw_confirm_dialog(SDL_Renderer* renderer) {
     if (confirm_dialog_type == CONFIRM_NONE) return;
@@ -1236,7 +1490,7 @@ void draw_menu_ui(SDL_Renderer* renderer) {
 
     // Footer
     if (c_menuSelectedIndex == 0 && c_switcherIndex > 0) {
-        draw_string_centered(renderer, "Select/B: Tắt | Y: Đóng game | Start: Xong", 320, 425, 1, gray);
+        draw_string_centered(renderer, "Select/B: Tắt | X: Đóng game | Start: Xong", 320, 425, 1, gray);
     } else {
         draw_string_centered(renderer, "Select/B: Tắt | Start: Xong", 320, 425, 1, gray);
     }
@@ -1266,7 +1520,7 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
     // Title
 	std::string dir_name = c_rootPath.substr(c_rootPath.substr(0, c_rootPath.length() - 1).find_last_of('/'));
     draw_string(renderer, "CHẠY GAME MỚI: "+dir_name, 40, 40, 2, gold);
-    draw_string(renderer, "D-Pad: Chọn | A: Chạy | Y: Xóa | Select/B: Trở lại", 80, 65, 1, gray);
+    draw_string(renderer, "D-Pad: Chọn | A: Chạy | X: Xóa | Y: Chuyển | Select/B: Trở lại", 80, 65, 1, gray);
 
     // Viewport clip for vertical grid scrolling
     SDL_Rect clip_rect = { 40, 85, 560, 310 };
@@ -1402,6 +1656,7 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
 
     // Draw confirmation dialog overlay if active
     draw_confirm_dialog(renderer);
+    draw_move_game_dialog(renderer);
 }
 
 void drawFrame(unsigned char *frame, SDL_Texture *mTexture,size_t pitch, SDL_Rect *dest, int interFrame = 16)
@@ -1596,6 +1851,7 @@ void startStreaming()
 		if (request_back_to_main_menu) {
 			free_new_game_textures();
 			new_game_menu_active = false;
+			move_game_dialog_active = false;
 			request_back_to_main_menu = false;
 		}
 
@@ -1738,6 +1994,7 @@ void *startCapturing(void *args)
 {
 	int mod=0;
 	int ignore=0;
+	int key=0;
 	//int isFirst=1;
 	while (capturing)
 	{
@@ -1827,7 +2084,7 @@ void *startCapturing(void *args)
 						//joyButtons[j_btn].m_timer = 0;
 					}
 				
-					int key = event.jbutton.button;
+					key = event.jbutton.button;
 					// log key
 					//printf("[sdl] key: %d %d\n", key, event.type);
 					//fflush(stdout);
@@ -1926,6 +2183,16 @@ void *startCapturing(void *args)
 										confirm_dialog_type = CONFIRM_NONE;
 									}
 								}
+							} else if (move_game_dialog_active) {
+								if (key == M_UP) {
+									selected_folder_idx = std::max(0, selected_folder_idx - 1);
+								} else if (key == M_DOWN) {
+									selected_folder_idx = std::min((int)sibling_folder_names.size() - 1, selected_folder_idx + 1);
+								} else if (key == M_A || key == M_start) {
+									execute_move_game();
+								} else if (key == M_B || key == M_select) {
+									move_game_dialog_active = false;
+								}
 							} else if (new_game_menu_active) {
 								int num_cols = 6;
 								if (key == M_UP) {
@@ -1942,12 +2209,16 @@ void *startCapturing(void *args)
 										new_game_menu_active = false;
 										request_apply_menu = true;
 									}
-								} else if (key == M_Y) {
+								} else if (key == M_X) {
 									if (selected_new_game_idx >= 0 && selected_new_game_idx < (int)new_game_files.size()) {
 										confirm_dialog_type = CONFIRM_DELETE_GAME;
 										confirm_target_idx = selected_new_game_idx;
 										confirm_target_name = new_game_names[selected_new_game_idx];
 										confirm_selected_option = 1;
+									}
+								} else if (key == M_Y) {
+									if (selected_new_game_idx >= 0 && selected_new_game_idx < (int)new_game_files.size()) {
+										open_move_game_dialog(selected_new_game_idx);
 									}
 								} else if (key == M_select || key == M_B) {
 									request_back_to_main_menu = true;
@@ -1979,7 +2250,7 @@ void *startCapturing(void *args)
 										request_apply_menu = true;
 										sendCommandToJava(0x0A, 0); // CMD_KEY_CONFIG
 									}
-								} else if (key == M_Y) {
+								} else if (key == M_X) {
 									if (c_menuSelectedIndex == 0 && c_switcherIndex > 0) {
 										int sess_idx = c_switcherIndex - 1;
 										if (sess_idx >= 0 && sess_idx < (int)c_sessionNames.size()) {
@@ -2343,7 +2614,17 @@ void *startCapturing(void *args)
 
 					if (menu_active) {
 						if (event.type == SDL_KEYDOWN) {
-							if (new_game_menu_active) {
+							if (move_game_dialog_active) {
+								if (key == SDLK_UP) {
+									selected_folder_idx = std::max(0, selected_folder_idx - 1);
+								} else if (key == SDLK_DOWN) {
+									selected_folder_idx = std::min((int)sibling_folder_names.size() - 1, selected_folder_idx + 1);
+								} else if (key == SDLK_RETURN) {
+									execute_move_game();
+								} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
+									move_game_dialog_active = false;
+								}
+							} else if (new_game_menu_active) {
 								int num_cols = 6;
 								if (key == SDLK_UP) {
 									selected_new_game_idx = std::max(0, selected_new_game_idx - num_cols);
@@ -2358,6 +2639,10 @@ void *startCapturing(void *args)
 										sendCommandToJava(0x0C, selected_new_game_idx);
 										new_game_menu_active = false;
 										request_apply_menu = true;
+									}
+								} else if (key == SDLK_y || key == SDLK_LALT) {
+									if (selected_new_game_idx >= 0 && selected_new_game_idx < (int)new_game_files.size()) {
+										open_move_game_dialog(selected_new_game_idx);
 									}
 								} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
 									request_back_to_main_menu = true;

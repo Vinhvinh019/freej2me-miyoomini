@@ -22,7 +22,7 @@ public class Ticker
 
 	private String text;
 
-	Ticker(String str)
+	public Ticker(String str)
 	{
 		text = str;
 	}

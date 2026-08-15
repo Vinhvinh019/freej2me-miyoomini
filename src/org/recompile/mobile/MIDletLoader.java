@@ -304,7 +304,9 @@ public class MIDletLoader extends URLClassLoader {
 
 	public void destroy() {
 		try {
-			destroy.invoke(mainInst, true);
+			if (destroy != null && mainInst != null) {
+				destroy.invoke(mainInst, true);
+			}
 		} catch (Exception e) {
 			e.printStackTrace();
 		}

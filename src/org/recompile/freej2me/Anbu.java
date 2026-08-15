@@ -276,7 +276,16 @@ public class Anbu {
 		 * }
 		 * Mobile.getPlatform().rootPath = selectedRoot;
 		 */
-		Mobile.getPlatform().rootPath = args[0].substring(0, args[0].lastIndexOf("/") + 1);
+		java.io.File initialJarFile = new java.io.File(args[0]).getAbsoluteFile();
+		java.io.File initialParentDir = initialJarFile.getParentFile();
+		String initialRootPath = initialParentDir != null ? initialParentDir.getAbsolutePath() : ".";
+		if (!initialRootPath.endsWith("/") && !initialRootPath.endsWith("\\")) {
+			initialRootPath += "/";
+		}
+		initialRootPath = initialRootPath.replace('\\', '/');
+		Mobile.getPlatform().rootPath = initialRootPath;
+		Mobile.getPlatform().gameFileDir = initialRootPath;
+		javax.microedition.midlet.MIDlet.gameFileDir = initialRootPath;
 		Mobile.saveStateFile();
 
 		soundLevel = Integer.parseInt(args[3]);

@@ -366,21 +366,26 @@ public class MobilePlatform {
 			System.out.println("[jar file url] " + jar);
 
 			String appname = "";
-			String[] js = jarurl.split("/");
-			if (js.length > 0) {
-				if (js[js.length - 1].endsWith(".jar")) {
-					appname = js[js.length - 1].substring(0, js[js.length - 1].length() - 4);
-					System.out.println("jar file name:" + appname);
-					// remove first and last js
-					String path = "/";
-					for (int i = 1; i < js.length - 1; i++) {
-						path += js[i] + "/";
-					}
-					javax.microedition.midlet.MIDlet.gameFileDir = path;
-					this.gameFileDir = path;
-					System.err.println("set gameFileDir: " + path);
-				}
+			java.io.File jarFile = new java.io.File(jarurl).getAbsoluteFile();
+			java.io.File parentDir = jarFile.getParentFile();
+			String path = parentDir != null ? parentDir.getAbsolutePath() : ".";
+			if (!path.endsWith("/") && !path.endsWith("\\")) {
+				path += "/";
 			}
+			path = path.replace('\\', '/');
+
+			String filename = jarFile.getName();
+			if (filename.toLowerCase().endsWith(".jar")) {
+				appname = filename.substring(0, filename.length() - 4);
+			} else {
+				appname = filename;
+			}
+			System.out.println("jar file name:" + appname);
+
+			javax.microedition.midlet.MIDlet.gameFileDir = path;
+			this.gameFileDir = path;
+			this.rootPath = path;
+			System.err.println("set gameFileDir & rootPath: " + path);
 			loader = new MIDletLoader(new URL[] { jar }, jarurl, appname + lcdWidth + lcdHeight);
 			// Save box art PNG and temp BMP for menu icons
 			try {
