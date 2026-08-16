@@ -1238,12 +1238,27 @@ public class Anbu {
 									code = (din[1] << 24) | (din[2] << 16) | (din[3] << 8) | din[4];
 									boolean isPressed = din[0] % 2 != 0;
 
-									if (code == 0x1B || code == -1 || code == 0x4000004a) {
+									if (code == 11 || code == 0x1B || code == 0x4000004a) {
 										Mobile.destroy();
 										sdl.stop();
 										SdlMixerManager.shutdown();
 										System.exit(0);
 										return;
+									}
+									if (code == -1) {
+										if (isPressed) {
+											if (Mobile.sessions != null && !Mobile.sessions.isEmpty() && Mobile.activeSessionIndex >= 0) {
+												Mobile.closeSession(Mobile.activeSessionIndex);
+											}
+											if (Mobile.sessions == null || Mobile.sessions.isEmpty()) {
+												Mobile.destroy();
+												sdl.stop();
+												SdlMixerManager.shutdown();
+												System.exit(0);
+												return;
+											}
+										}
+										continue keyReadLoop;
 									}
 									if (code == 12) {
 										if (isPressed) {
@@ -1421,6 +1436,8 @@ public class Anbu {
 				org.recompile.mobile.SdlMixerManager tempMute = new org.recompile.mobile.SdlMixerManager();
 				tempMute.sdlMixerSetVolume(0);
 				tempMute.sdlMixerSetVolumeWav(0);
+				java.util.Arrays.fill(pressedKeys, false);
+				lastPressedCode = 0;
 				Mobile.getPlatform().clearKeyStates();
 				break;
 
@@ -1431,6 +1448,9 @@ public class Anbu {
 				org.recompile.mobile.SdlMixerManager tempRestore = new org.recompile.mobile.SdlMixerManager();
 				tempRestore.sdlMixerSetVolume(soundLevel);
 				tempRestore.sdlMixerSetVolumeWav(soundLevel);
+				java.util.Arrays.fill(pressedKeys, false);
+				lastPressedCode = 0;
+				Mobile.getPlatform().clearKeyStates();
 				forceRepaint();
 				break;
 

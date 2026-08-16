@@ -731,6 +731,10 @@ bool orig_runInBackground = false;
 int orig_sessionIndex = 0;
 
 void open_menu() {
+    hotkey_pressed = false;
+    int select_key = (KEY_STAR != 0) ? KEY_STAR : SDLK_e;
+    sendKey(select_key, false);
+
     read_freej2me_state();
 
     load_session_icons(mRenderer);
@@ -752,6 +756,10 @@ void open_menu() {
 }
 
 void apply_and_close_menu() {
+    hotkey_pressed = false;
+    int select_key = (KEY_STAR != 0) ? KEY_STAR : SDLK_e;
+    sendKey(select_key, false);
+
     menu_active = false;
     new_game_menu_active = false;
     move_game_dialog_active = false;
@@ -789,6 +797,10 @@ void apply_and_close_menu() {
 }
 
 void cancel_and_close_menu() {
+    hotkey_pressed = false;
+    int select_key = (KEY_STAR != 0) ? KEY_STAR : SDLK_e;
+    sendKey(select_key, false);
+
     menu_active = false;
     new_game_menu_active = false;
     move_game_dialog_active = false;
