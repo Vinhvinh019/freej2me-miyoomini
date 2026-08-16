@@ -1,0 +1,22 @@
+# Compiler and options
+C_COMPILER = gcc
+CPP_COMPILER = g++
+CFLAGS = -fPIC -O3 -fno-strict-aliasing -I./sdlmixer -I./include -I./include/linux
+
+# Source files
+SRCS1 = sdlmixer/sdl_mixer_jni.cpp
+OBJS1 = $(SRCS1:%.cpp=%.o)
+
+# Target library
+TARGET = libaudio.so
+
+%.o: %.cpp
+	$(CPP_COMPILER) $(CFLAGS) -c $< -o $@
+
+all: $(TARGET)
+
+$(TARGET): $(OBJS1)
+	$(CPP_COMPILER) -shared -o $(TARGET) $(OBJS1) -lSDL2 -lSDL2_mixer
+
+clean:
+	rm -f $(OBJS1)
