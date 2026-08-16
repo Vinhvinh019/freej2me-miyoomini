@@ -1,0 +1,4 @@
+0
+1
+Ninjat
+/mnt/d/GitHub/freej2me-miyoomini/test/

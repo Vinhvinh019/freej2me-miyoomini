@@ -1238,7 +1238,7 @@ int loadConfig() {
 /*********************************************************************** Main */
 int main(int argc, char* argv[])
 {
-	if(argc==3)
+	if(argc>=3)
 	{
 		source_width = atoi(argv[1]);
 		source_height = atoi(argv[2]);

@@ -517,6 +517,15 @@ public abstract class MIDlet {
 	protected abstract void startApp() throws MIDletStateChangeException;
 
 	public Display getDisplay() {
+		if (display == null) {
+			if (Display.display != null) {
+				display = Display.display;
+			} else if (org.recompile.mobile.Mobile.getDisplay() != null) {
+				display = org.recompile.mobile.Mobile.getDisplay();
+			} else {
+				display = new Display();
+			}
+		}
 		return display;
 	}
 

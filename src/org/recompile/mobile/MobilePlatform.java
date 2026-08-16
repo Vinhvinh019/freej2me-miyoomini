@@ -354,13 +354,11 @@ public class MobilePlatform {
 			this.originalJarUrl = new java.io.File(jarurl).getAbsolutePath();
 			System.out.println("Loading Jar url: " + jarurl);
 			URL jar;
-			if (jarurl.startsWith("/")) {
-				URI fileUri = Paths.get(jarurl).toUri();
-				System.out.println("fileUri.toString(): " + fileUri.toString());
-				jar = new URL(fileUri.toString());
-				System.out.println("jar url: " + jar);
-			} else {
+			if (jarurl.startsWith("http://") || jarurl.startsWith("https://") || jarurl.startsWith("file:")) {
 				jar = new URL(jarurl);
+			} else {
+				java.io.File file = new java.io.File(jarurl).getAbsoluteFile();
+				jar = file.toURI().toURL();
 			}
 
 			System.out.println("[jar file url] " + jar);

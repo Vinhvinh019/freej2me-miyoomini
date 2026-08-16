@@ -1,10 +1,16 @@
-g++ -std=c++11 -o sdl_interface ubuntu.cpp -lSDL2 -lSDL2_ttf -lpthread
+# ===== Build cho rg35xxH (thiết bị chính) =====
+# Cross-compile cho AArch64 (thiết bị thực):
+aarch64-none-linux-gnu-g++ -std=c++14 -DHAS_SDL_TTF=1 -fPIC -O3 -fno-strict-aliasing -march=armv8-a+crc -mtune=cortex-a53 -lSDL2 -lSDL2_ttf -lpthread rg35xxH.cpp cJSON.c -o sdl_interface
+
+# Build cho x86_64 Linux/WSL (test trên máy PC):
+# g++ -std=c++14 -DHAS_SDL_TTF=1 -o sdl_interface rg35xxH.cpp cJSON.c -lSDL2 -lSDL2_ttf -lpthread
 
 
-arm-linux-gnueabihf-g++ -DDIRECTFB -std=c++11 -O3 -fno-strict-aliasing -fPIC -marm -mtune=cortex-a7 -march=armv7ve+simd -mfpu=neon-vfpv4 -mfloat-abi=hard -lSDL2 -lSDL2_ttf -lpthread  miyoomini.cpp cJSON.c -o sdl_interface
-
-arm-linux-gnueabihf-g++ -std=c++11 -O3 -fno-strict-aliasing -fPIC -marm -mtune=cortex-a7 -march=armv7ve+simd -mfpu=neon-vfpv4 -mfloat-abi=hard -lSDL2 -lSDL2_ttf -lpthread  rg28xx.cpp cJSON.c -o sdl_interface
-
-
-aarch64-none-linux-gnu-g++ -std=c++11  -fPIC -O3 -fno-strict-aliasing -march=armv8-a+crc -mtune=cortex-a53 -lSDL2 -lSDL2_ttf -lpthread  gkdminiplus.cpp cJSON.c -o sdl_interface
-
+# ===== Các thiết bị khác (đã lỗi thời, không dùng) =====
+# ubuntu.cpp              - Ubuntu/PC x86 (cũ)
+# miyoomini.cpp           - Miyoo Mini ARM32 (cũ)
+# rg28xx.cpp              - RG28XX ARM32 (cũ)
+# gkdminiplus.cpp         - GKD Mini Plus AArch64 (cũ)
+# rg35xxPlus.cpp          - RG35XX Plus (cũ)
+# trimuiBrick.cpp         - Trimui Brick (cũ)
+# sdl2_interface_general.cpp - General SDL2 (cũ)

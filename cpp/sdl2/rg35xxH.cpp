@@ -2010,11 +2010,7 @@ void *startCapturing(void *args)
 					fflush(stderr);
 					//continue;
 					break;
-				/* case SDL_KEYDOWN:
-				case SDL_KEYUP:
-					std::cout << "key:"<<SDL_GetKeyName(event.key.keysym.sym) << " keycode:"<< event.key.keysym.sym<< " press:"<<event.key.state << std::endl;
-					fflush(stdout);
-					break; */
+
 				case SDL_JOYHATMOTION:
 					/* printf("jhat.hat:%x jhat.value:%x event.key.state:%d \n",event.jhat.hat, event.jhat.value, event.key.state);
 					fflush(stdout); */

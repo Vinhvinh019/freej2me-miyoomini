@@ -109,7 +109,11 @@ public class Display
 					{
 						r.run();
 					}
-					catch (Exception e) { }
+					catch (Throwable e)
+					{
+						System.err.println("[Display] Exception in serial call: " + e);
+						e.printStackTrace();
+					}
 				}
 			}
 		}
@@ -153,9 +157,18 @@ public class Display
 
 	public static Display getDisplay(MIDlet m) {
 		if (m != null) {
-			return m.getDisplay();
+			Display d = m.getDisplay();
+			if (d != null) {
+				return d;
+			}
 		}
-		return display;
+		if (display != null) {
+			return display;
+		}
+		if (Mobile.getDisplay() != null) {
+			return Mobile.getDisplay();
+		}
+		return new Display();
 	}
 
 	public boolean isColor() { return true; }
@@ -171,6 +184,7 @@ public class Display
 	public void setCurrent(Displayable next)
 	{
 		if (next == null) return;
+		System.out.println("[Display] setCurrent: " + next.getClass().getName() + " (" + next.width + "x" + next.height + ")");
 		try
 		{
 			if (next instanceof Alert)

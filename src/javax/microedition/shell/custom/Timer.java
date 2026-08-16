@@ -237,7 +237,12 @@ public class Timer {
                     if (timeToSleep > 0) {
                         // sleep!
                         try {
-                            this.wait((long) (timeToSleep / org.recompile.mobile.Mobile.getSpeedMultiplier()));
+                            double speed = org.recompile.mobile.Mobile.getSpeedMultiplier();
+                            if (speed <= 0.001) speed = 1.0;
+                            long waitMs = (long) (timeToSleep / speed);
+                            if (waitMs > 0) {
+                                this.wait(waitMs);
+                            }
                         } catch (InterruptedException ignored) {
                         }
                         continue;
@@ -262,20 +267,11 @@ public class Timer {
                         tasks.delete(pos);
 
                         // set when the next task should be launched
-                        if (task.period >= 0) {
-                            // this is a repeating task,
-                            if (task.fixedRate) {
-                                // task is scheduled at fixed rate
-                                task.when = task.when + task.period;
-                            } else {
-                                // task is scheduled at fixed delay
-                                task.when = org.recompile.mobile.Mobile.currentTimeMillis()
-                                        + task.period;
-                            }
-
-                            // insert this task into queue
+                        if (task.period >= 0 && task.fixedRate) {
+                            // task is scheduled at fixed rate
+                            task.when = task.when + task.period;
                             insertTask(task);
-                        } else {
+                        } else if (task.period < 0) {
                             task.when = 0;
                         }
                     }
@@ -286,14 +282,18 @@ public class Timer {
                     task.run();
                     taskCompletedNormally = true;
                 // Changes: J2ME compat
-                } catch (Exception e) {
+                } catch (Throwable e) {
+                    System.err.println("[TimerTask] Exception in timer task: " + e);
+                    e.printStackTrace();
                     task.cancel();
                     taskCompletedNormally = true;
-                // End changes
                 } finally {
-                    if (!taskCompletedNormally) {
-                        synchronized (this) {
+                    synchronized (this) {
+                        if (!taskCompletedNormally) {
                             cancelled = true;
+                        } else if (task.period >= 0 && !task.fixedRate && !task.cancelled) {
+                            task.when = org.recompile.mobile.Mobile.currentTimeMillis() + task.period;
+                            insertTask(task);
                         }
                     }
                 }

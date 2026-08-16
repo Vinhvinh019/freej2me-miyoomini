@@ -228,6 +228,9 @@ public class Mobile {
 		if (millis > 0 && t == 0) {
 			t = 1;
 		}
+		if (t > 150) {
+			t = 150;
+		}
 		Thread.sleep(t);
 	}
 
