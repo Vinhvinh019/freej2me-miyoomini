@@ -43,18 +43,23 @@ public class SDLConfig
 
 
 
-	HashMap<String, String> settings = new HashMap<String, String>(6);
+	public HashMap<String, String> settings = new HashMap<String, String>(6);
 
 	public SDLConfig()
 	{
-		width = Mobile.getPlatform().lcdWidth;
-		height = Mobile.getPlatform().lcdHeight;
+		if (Mobile.getPlatform() != null) {
+			width = Mobile.getPlatform().lcdWidth;
+			height = Mobile.getPlatform().lcdHeight;
+		} else {
+			width = 240;
+			height = 320;
+		}
 	}
 
 	public void init(String appname)
 	{
-		//String appname = Mobile.getPlatform().loader.suitename;
-		configPath = Mobile.getPlatform().dataPath + "./config/"+appname;
+		String dp = (Mobile.getPlatform() != null && Mobile.getPlatform().dataPath != null) ? Mobile.getPlatform().dataPath : "./";
+		configPath = dp + "./config/"+appname;
 		configFile = configPath + "/game.conf";
 		// Load Config //
 		try

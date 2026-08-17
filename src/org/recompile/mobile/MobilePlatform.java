@@ -64,6 +64,50 @@ public class MobilePlatform {
 	public final java.util.List<Thread> activeThreads = new java.util.concurrent.CopyOnWriteArrayList<>();
 	public ThreadGroup sessionThreadGroup;
 
+	public static class TimeState {
+		public final double speedMultiplier;
+		public final long lastRealTime;
+		public final long lastVirtualTime;
+		public final long lastNanoReal;
+		public final long lastNanoVirtual;
+
+		public TimeState(double speedMultiplier, long lastRealTime, long lastVirtualTime, long lastNanoReal,
+				long lastNanoVirtual) {
+			this.speedMultiplier = speedMultiplier;
+			this.lastRealTime = lastRealTime;
+			this.lastVirtualTime = lastVirtualTime;
+			this.lastNanoReal = lastNanoReal;
+			this.lastNanoVirtual = lastNanoVirtual;
+		}
+	}
+
+	public volatile TimeState timeState = new TimeState(
+			1.0,
+			System.currentTimeMillis(),
+			System.currentTimeMillis(),
+			System.nanoTime(),
+			System.nanoTime());
+
+	public synchronized void setSpeedMultiplier(double speed) {
+		TimeState current = timeState;
+		long nowReal = System.currentTimeMillis();
+		long elapsedReal = nowReal - current.lastRealTime;
+		long nowVirtual = current.lastVirtualTime + (long) (elapsedReal * current.speedMultiplier);
+
+		long nowNanoReal = System.nanoTime();
+		long elapsedNanoReal = nowNanoReal - current.lastNanoReal;
+		long nowNanoVirtual = current.lastNanoVirtual + (long) (elapsedNanoReal * current.speedMultiplier);
+
+		timeState = new TimeState(speed, nowReal, nowVirtual, nowNanoReal, nowNanoVirtual);
+	}
+
+	public double getSpeedMultiplier() {
+		return timeState.speedMultiplier;
+	}
+
+	public org.recompile.freej2me.SDLConfig config;
+	public String appName = "";
+
 	public void registerTimer(javax.microedition.shell.custom.Timer timer) {
 		if (isDestroyed) {
 			try {
@@ -217,11 +261,11 @@ public class MobilePlatform {
 
 		updateKeyState(keycode, 1);
 		if (!suppressKeyEvents) {
-			Display disp = Mobile.getDisplay();
+			Display disp = Mobile.getActiveDisplay();
 			if (disp != null) {
 				disp.callSerially(new Runnable() {
 					public void run() {
-						Display disp = Mobile.getDisplay();
+						Display disp = Mobile.getActiveDisplay();
 						if (disp != null) {
 							Displayable cur = disp.getCurrent();
 							if (cur != null) {
@@ -237,11 +281,11 @@ public class MobilePlatform {
 	public void keyReleased(final int keycode) {
 		updateKeyState(keycode, 0);
 		if (!suppressKeyEvents) {
-			Display disp = Mobile.getDisplay();
+			Display disp = Mobile.getActiveDisplay();
 			if (disp != null) {
 				disp.callSerially(new Runnable() {
 					public void run() {
-						Display disp = Mobile.getDisplay();
+						Display disp = Mobile.getActiveDisplay();
 						if (disp != null) {
 							Displayable cur = disp.getCurrent();
 							if (cur != null) {
@@ -257,11 +301,11 @@ public class MobilePlatform {
 	public void keyRepeated(final int keycode) {
 		// updateKeyState(keycode, 1);
 		if (!suppressKeyEvents) {
-			Display disp = Mobile.getDisplay();
+			Display disp = Mobile.getActiveDisplay();
 			if (disp != null) {
 				disp.callSerially(new Runnable() {
 					public void run() {
-						Display disp = Mobile.getDisplay();
+						Display disp = Mobile.getActiveDisplay();
 						if (disp != null) {
 							Displayable cur = disp.getCurrent();
 							if (cur != null) {
@@ -275,15 +319,24 @@ public class MobilePlatform {
 	}
 
 	public void pointerDragged(int x, int y) {
-		Mobile.getDisplay().getCurrent().pointerDragged(x, y);
+		Display d = Mobile.getActiveDisplay();
+		if (d != null && d.getCurrent() != null) {
+			d.getCurrent().pointerDragged(x, y);
+		}
 	}
 
 	public void pointerPressed(int x, int y) {
-		Mobile.getDisplay().getCurrent().pointerPressed(x, y);
+		Display d = Mobile.getActiveDisplay();
+		if (d != null && d.getCurrent() != null) {
+			d.getCurrent().pointerPressed(x, y);
+		}
 	}
 
 	public void pointerReleased(int x, int y) {
-		Mobile.getDisplay().getCurrent().pointerReleased(x, y);
+		Display d = Mobile.getActiveDisplay();
+		if (d != null && d.getCurrent() != null) {
+			d.getCurrent().pointerReleased(x, y);
+		}
 	}
 
 	public int getKeyState() {
@@ -447,6 +500,17 @@ public class MobilePlatform {
 			this.gameFileDir = path;
 			this.rootPath = path;
 			System.err.println("set gameFileDir & rootPath: " + path);
+			this.appName = appname;
+			if (this.config == null) {
+				this.config = new org.recompile.freej2me.SDLConfig();
+				this.config.init(appname + lcdWidth + lcdHeight);
+			}
+			double initialSpeed = 1.0;
+			try {
+				initialSpeed = Double.parseDouble(this.config.settings.getOrDefault("speedMultiplier", "1.0"));
+			} catch (Throwable ignored) {}
+			setSpeedMultiplier(initialSpeed);
+
 			loader = new MIDletLoader(new URL[] { jar }, jarurl, appname + lcdWidth + lcdHeight);
 			// Save box art PNG and temp BMP for menu icons
 			try {

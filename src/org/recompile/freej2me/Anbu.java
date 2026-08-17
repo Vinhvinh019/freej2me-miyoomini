@@ -139,7 +139,7 @@ public class Anbu {
 	private int lastPressedCode = 0;
 	private int scaleQuality = 0;
 
-	private final SDLConfig config;
+	private SDLConfig config;
 	private int fps = 16;
 	private int showfps = 0;
 	private int showFpsPosition = 0;
@@ -309,6 +309,10 @@ public class Anbu {
 
 		config = new SDLConfig();
 		config.init(appname + lcdWidth + lcdHeight);
+		if (Mobile.getActivePlatform() != null) {
+			Mobile.getActivePlatform().config = config;
+			Mobile.getActivePlatform().appName = appname;
+		}
 		settingsChanged();
 		GetConfigKey();
 		if (config.settings.getOrDefault("scaleQuality", "0").equals("1")) {
@@ -1056,7 +1060,7 @@ public class Anbu {
 		}
 
 		screenRotation = Integer.parseInt(config.settings.getOrDefault("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
-		speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.2"));
+		speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.0"));
 		org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
 		showKey = Boolean.parseBoolean(config.settings.getOrDefault("showKey", "false"));
 		try {
@@ -1331,15 +1335,16 @@ public class Anbu {
 									if (din[0] % 2 == 0)// Nhả
 									{
 
-										// System.out.println("Chuột thả x:"+x+" y:"+y);
-										Mobile.getPlatform().pointerReleased(x, y);
+										MobilePlatform ap = Mobile.getActivePlatform();
+										if (ap != null) ap.pointerReleased(x, y);
 
 										press = false;
 									} else {
 										if (press)
 											return;
 										// System.out.println("Chuột nhấn x:"+x+" y:"+y);
-										Mobile.getPlatform().pointerPressed(x, y);
+										MobilePlatform ap = Mobile.getActivePlatform();
+										if (ap != null) ap.pointerPressed(x, y);
 
 										press = true;
 									}
@@ -1359,16 +1364,19 @@ public class Anbu {
 
 							mobikeyN = (mobikey + 64) & 0x7F; // Normalized value for indexing the pressedKeys array
 
+							MobilePlatform ap = Mobile.getActivePlatform();
 							if (din[0] % 2 == 0) {
 								// Key released
-								Mobile.getPlatform().keyReleased(mobikey);
+								if (ap != null) ap.keyReleased(mobikey);
 								pressedKeys[mobikeyN] = false;
 							} else {
 								// Key pressed or repeated
-								if (pressedKeys[mobikeyN] == false) {
-									Mobile.getPlatform().keyPressed(mobikey);
-								} else {
-									Mobile.getPlatform().keyRepeated(mobikey);
+								if (ap != null) {
+									if (pressedKeys[mobikeyN] == false) {
+										ap.keyPressed(mobikey);
+									} else {
+										ap.keyRepeated(mobikey);
+									}
 								}
 								pressedKeys[mobikeyN] = true;
 							}
@@ -1397,16 +1405,25 @@ public class Anbu {
 
 	public void onSessionSwitched() {
 		guideShowing = false;
-		lcdWidth = org.recompile.mobile.Mobile.getPlatform().lcdWidth;
-		lcdHeight = org.recompile.mobile.Mobile.getPlatform().lcdHeight;
-		screenRotation = Integer
-				.parseInt(config.settings.getOrDefault("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
-		speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.2"));
-		org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
-		// sdl.restart();
+		java.util.Arrays.fill(pressedKeys, false);
+		lastPressedCode = 0;
+		org.recompile.mobile.MobilePlatform p = org.recompile.mobile.Mobile.getActivePlatform();
+		if (p != null) {
+			p.clearKeyStates();
+			lcdWidth = p.lcdWidth;
+			lcdHeight = p.lcdHeight;
+			if (p.config != null) {
+				config = p.config;
+			}
+			speedMultiplier = (float) p.getSpeedMultiplier();
+			screenRotation = Integer
+					.parseInt(config.settings.getOrDefault("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
+			IncCharWidth = Integer.parseInt(config.settings.getOrDefault("IncCharWidth", "0"));
+		}
 		GetConfigKey();
 		configuringKeys = false;
 		applyIncCharWidth(IncCharWidth);
+		org.recompile.mobile.Mobile.saveStateFile();
 	}
 
 	public static void forceRepaint() {
@@ -1466,7 +1483,17 @@ public class Anbu {
 
 			case 0x04: // CMD_SET_SPEED
 				float speed = value / 10.0f; // Decode speed factor
+				speedMultiplier = speed;
 				org.recompile.mobile.Mobile.setSpeedMultiplier(speed);
+				org.recompile.mobile.MobilePlatform currentP = org.recompile.mobile.Mobile.getActivePlatform();
+				if (currentP != null && currentP.config != null) {
+					currentP.config.settings.put("speedMultiplier", String.valueOf(speed));
+					currentP.config.saveConfig();
+				} else if (config != null) {
+					config.settings.put("speedMultiplier", String.valueOf(speed));
+					config.saveConfig();
+				}
+				org.recompile.mobile.Mobile.saveStateFile();
 				break;
 
 			case 0x05: // CMD_SET_SHOW_KEY
@@ -1486,21 +1513,6 @@ public class Anbu {
 						&& value != org.recompile.mobile.Mobile.activeSessionIndex) {
 					guideShowing = false;
 					org.recompile.mobile.Mobile.switchToSession(value);
-
-					// Update local screen resolution to match the new session
-					// lcdWidth = org.recompile.mobile.Mobile.getPlatform().lcdWidth;
-					// lcdHeight = org.recompile.mobile.Mobile.getPlatform().lcdHeight;
-
-					// Re-load configurations for the target game session
-					// screenRotation = Integer
-					// .parseInt(config.settings.getOrDefault("rotation_" + lcdWidth + "x" +
-					// lcdHeight, "0"));
-					speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.2"));
-					org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
-
-					// sdl.restart();
-					// GetConfigKey();
-					// configuringKeys = false;
 					forceRepaint();
 				}
 				break;

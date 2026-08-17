@@ -186,24 +186,7 @@ public class Mobile {
 		return getPlatform().loader.getMIDletResourceAsStream(resource);
 	}
 
-	private static class TimeState {
-		final double speedMultiplier;
-		final long lastRealTime;
-		final long lastVirtualTime;
-		final long lastNanoReal;
-		final long lastNanoVirtual;
-
-		TimeState(double speedMultiplier, long lastRealTime, long lastVirtualTime, long lastNanoReal,
-				long lastNanoVirtual) {
-			this.speedMultiplier = speedMultiplier;
-			this.lastRealTime = lastRealTime;
-			this.lastVirtualTime = lastVirtualTime;
-			this.lastNanoReal = lastNanoReal;
-			this.lastNanoVirtual = lastNanoVirtual;
-		}
-	}
-
-	private static volatile TimeState timeState = new TimeState(
+	private static volatile MobilePlatform.TimeState defaultTimeState = new MobilePlatform.TimeState(
 			1.0,
 			System.currentTimeMillis(),
 			System.currentTimeMillis(),
@@ -211,22 +194,31 @@ public class Mobile {
 			System.nanoTime());
 
 	public static void setSpeedMultiplier(double speed) {
-		synchronized (Mobile.class) {
-			TimeState current = timeState;
-			long nowReal = System.currentTimeMillis();
-			long elapsedReal = nowReal - current.lastRealTime;
-			long nowVirtual = current.lastVirtualTime + (long) (elapsedReal * current.speedMultiplier);
+		MobilePlatform p = getActivePlatform();
+		if (p != null) {
+			p.setSpeedMultiplier(speed);
+		} else {
+			synchronized (Mobile.class) {
+				MobilePlatform.TimeState current = defaultTimeState;
+				long nowReal = System.currentTimeMillis();
+				long elapsedReal = nowReal - current.lastRealTime;
+				long nowVirtual = current.lastVirtualTime + (long) (elapsedReal * current.speedMultiplier);
 
-			long nowNanoReal = System.nanoTime();
-			long elapsedNanoReal = nowNanoReal - current.lastNanoReal;
-			long nowNanoVirtual = current.lastNanoVirtual + (long) (elapsedNanoReal * current.speedMultiplier);
+				long nowNanoReal = System.nanoTime();
+				long elapsedNanoReal = nowNanoReal - current.lastNanoReal;
+				long nowNanoVirtual = current.lastNanoVirtual + (long) (elapsedNanoReal * current.speedMultiplier);
 
-			timeState = new TimeState(speed, nowReal, nowVirtual, nowNanoReal, nowNanoVirtual);
+				defaultTimeState = new MobilePlatform.TimeState(speed, nowReal, nowVirtual, nowNanoReal, nowNanoVirtual);
+			}
 		}
 	}
 
 	public static double getSpeedMultiplier() {
-		return timeState.speedMultiplier;
+		MobilePlatform p = getPlatform();
+		if (p != null) {
+			return p.getSpeedMultiplier();
+		}
+		return defaultTimeState.speedMultiplier;
 	}
 
 	public static void registerThread(Thread t) {
@@ -259,7 +251,8 @@ public class Mobile {
 			Thread.sleep(50);
 			return;
 		}
-		long t = (long) (millis / timeState.speedMultiplier);
+		double speed = (p != null) ? p.getSpeedMultiplier() : defaultTimeState.speedMultiplier;
+		long t = (long) (millis / speed);
 		if (millis > 0 && t == 0) {
 			t = 1;
 		}
@@ -278,8 +271,9 @@ public class Mobile {
 			Thread.sleep(50);
 			return;
 		}
+		double speed = (p != null) ? p.getSpeedMultiplier() : defaultTimeState.speedMultiplier;
 		long totalNanos = millis * 1000000L + nanos;
-		long scaledNanos = (long) (totalNanos / timeState.speedMultiplier);
+		long scaledNanos = (long) (totalNanos / speed);
 		if (totalNanos > 0 && scaledNanos == 0) {
 			scaledNanos = 1L;
 		}
@@ -291,7 +285,7 @@ public class Mobile {
 		if (p != null && p.isDestroyed) {
 			throw new ThreadDeath();
 		}
-		TimeState state = timeState;
+		MobilePlatform.TimeState state = (p != null) ? p.timeState : defaultTimeState;
 		long nowReal = System.currentTimeMillis();
 		long elapsedReal = nowReal - state.lastRealTime;
 		return state.lastVirtualTime + (long) (elapsedReal * state.speedMultiplier);
@@ -302,7 +296,7 @@ public class Mobile {
 		if (p != null && p.isDestroyed) {
 			throw new ThreadDeath();
 		}
-		TimeState state = timeState;
+		MobilePlatform.TimeState state = (p != null) ? p.timeState : defaultTimeState;
 		long nowNanoReal = System.nanoTime();
 		long elapsedNanoReal = nowNanoReal - state.lastNanoReal;
 		return state.lastNanoVirtual + (long) (elapsedNanoReal * state.speedMultiplier);
@@ -317,7 +311,8 @@ public class Mobile {
 			Thread.sleep(50);
 			return;
 		}
-		obj.wait((long) (timeout / timeState.speedMultiplier));
+		double speed = (p != null) ? p.getSpeedMultiplier() : defaultTimeState.speedMultiplier;
+		obj.wait((long) (timeout / speed));
 	}
 
 	public static void wait(Object obj, long timeout, int nanos) throws InterruptedException {
@@ -329,8 +324,9 @@ public class Mobile {
 			Thread.sleep(50);
 			return;
 		}
+		double speed = (p != null) ? p.getSpeedMultiplier() : defaultTimeState.speedMultiplier;
 		long totalNanos = timeout * 1000000L + nanos;
-		long scaledNanos = (long) (totalNanos / timeState.speedMultiplier);
+		long scaledNanos = (long) (totalNanos / speed);
 		obj.wait(scaledNanos / 1000000L, (int) (scaledNanos % 1000000L));
 	}
 
@@ -371,12 +367,26 @@ public class Mobile {
 				sb.append(sessions.get(i).appName);
 			}
 			pw.println(sb.toString());
-			if (getPlatform() != null && getPlatform().rootPath != null && !getPlatform().rootPath.isEmpty()) {
-				pw.println(getPlatform().rootPath);
+			MobilePlatform ap = getActivePlatform();
+			if (ap != null && ap.rootPath != null && !ap.rootPath.isEmpty()) {
+				pw.println(ap.rootPath);
+			} else {
+				pw.println("");
 			}
+			StringBuilder sbSpeeds = new StringBuilder();
+			for (int i = 0; i < sessions.size(); i++) {
+				if (i > 0)
+					sbSpeeds.append("|");
+				double sp = 1.0;
+				if (sessions.get(i).platform != null) {
+					sp = sessions.get(i).platform.getSpeedMultiplier();
+				}
+				sbSpeeds.append(sp);
+			}
+			pw.println(sbSpeeds.toString());
 			pw.close();
 			System.out.println("[SessionManager] Saved state to freej2me_state.txt. Active=" + activeSessionIndex
-					+ ", Count=" + sessions.size());
+					+ ", Count=" + sessions.size() + ", Speeds=" + sbSpeeds.toString());
 		} catch (Exception e) {
 			e.printStackTrace();
 		}
@@ -457,8 +467,8 @@ public class Mobile {
 		activeSessionIndex = targetIndex;
 
 		// 3. Swap the active references
-		platform = target.platform;
-		display = target.display;
+		setPlatform(target.platform);
+		setDisplay(target.display);
 		javax.microedition.lcdui.Display.display = target.display;
 		javax.microedition.midlet.MIDlet.properties = target.properties;
 		if (target.platform != null) {
@@ -504,7 +514,11 @@ public class Mobile {
 		}
 
 		System.out.println("[SessionManager] Switched to session: " + target.appName);
-		saveStateFile();
+		if (org.recompile.freej2me.Anbu.instance != null) {
+			org.recompile.freej2me.Anbu.instance.onSessionSwitched();
+		} else {
+			saveStateFile();
+		}
 	}
 
 	public static synchronized void closeSession(int index) {
@@ -586,6 +600,7 @@ public class Mobile {
 			int height = platform != null ? platform.lcdHeight : 320;
 
 			MobilePlatform newPlatform = new MobilePlatform(width, height);
+			newPlatform.dataPath = platform != null ? platform.dataPath : "./";
 			newPlatform.setPainter(platform.painter);
 
 			// Set the platform as active so the new JAR can load and set its Display
@@ -607,6 +622,9 @@ public class Mobile {
 						switchToSession(activeSessionIndex);
 					}
 				} else {
+					if (org.recompile.freej2me.Anbu.instance != null) {
+						org.recompile.freej2me.Anbu.instance.onSessionSwitched();
+					}
 					org.recompile.freej2me.Anbu.OverlayText.show("Runing");
 				}
 			} else {

@@ -682,6 +682,7 @@ bool c_runInBackground = false;
 int c_sessionIndex = 0;
 int c_sessionCount = 1;
 std::vector<std::string> c_sessionNames;
+std::vector<float> c_sessionSpeeds;
 std::vector<SDL_Texture*> c_sessionTextures;
 
 int c_switcherIndex = 0;
@@ -709,6 +710,7 @@ void read_freej2me_state() {
         char line2[32];
         char line3[1024];
         char line4[1024];
+        char line5[1024];
         if (fgets(line1, sizeof(line1), fp)) {
             c_sessionIndex = atoi(line1);
             if (c_sessionIndex < 0) c_sessionIndex = 0;
@@ -739,6 +741,27 @@ void read_freej2me_state() {
             }
             if (len > 0) {
                 c_rootPath = line4;
+            }
+        }
+        if (fgets(line5, sizeof(line5), fp)) {
+            size_t len = strlen(line5);
+            while (len > 0 && (line5[len-1] == '\n' || line5[len-1] == '\r')) {
+                line5[len-1] = '\0';
+                len--;
+            }
+            c_sessionSpeeds.clear();
+            std::string speeds_str = line5;
+            std::stringstream ss(speeds_str);
+            std::string sp_item;
+            while (std::getline(ss, sp_item, '|')) {
+                float sp = atof(sp_item.c_str());
+                if (sp <= 0.0f) sp = 1.0f;
+                c_sessionSpeeds.push_back(sp);
+            }
+            if (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionSpeeds.size()) {
+                c_speedMultiplier = c_sessionSpeeds[c_sessionIndex];
+            } else if (!c_sessionSpeeds.empty()) {
+                c_speedMultiplier = c_sessionSpeeds[0];
             }
         }
         fclose(fp);
@@ -951,6 +974,13 @@ void handle_menu_change(bool right) {
     switch (c_menuSelectedIndex) {
         case 0:
             c_switcherIndex = (c_switcherIndex + dir + c_sessionCount + 1) % (c_sessionCount + 1);
+            if (c_switcherIndex > 0) {
+                int targetIdx = c_switcherIndex - 1;
+                if (targetIdx >= 0 && targetIdx < (int)c_sessionSpeeds.size()) {
+                    c_speedMultiplier = c_sessionSpeeds[targetIdx];
+                    orig_speedMultiplier = c_speedMultiplier;
+                }
+            }
             break;
         case 1:
             c_rotation = (c_rotation + dir + 4) % 4;
@@ -961,6 +991,10 @@ void handle_menu_change(bool right) {
             if (idx < 0) idx = 0;
             if (idx >= NUM_SPEED_STEPS) idx = NUM_SPEED_STEPS - 1;
             c_speedMultiplier = SPEED_STEPS[idx];
+            int currentTarget = (c_switcherIndex > 0) ? (c_switcherIndex - 1) : c_sessionIndex;
+            if (currentTarget >= 0 && currentTarget < (int)c_sessionSpeeds.size()) {
+                c_sessionSpeeds[currentTarget] = c_speedMultiplier;
+            }
             break;
         }
         case 3:
