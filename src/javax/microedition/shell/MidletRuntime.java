@@ -34,7 +34,7 @@ public class MidletRuntime {
 	}
 
 	public void gc() {
-		mRuntime.gc();
+		org.recompile.mobile.Mobile.gc();
 	}
 
 }

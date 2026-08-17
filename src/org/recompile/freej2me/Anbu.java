@@ -40,6 +40,11 @@ import java.io.FileReader;
 
 public class Anbu {
 	public static void main(String[] args) {
+		Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+			public void uncaughtException(Thread t, Throwable e) {
+				CrashLogger.log("Uncaught Exception in Thread [" + t.getName() + "]", e);
+			}
+		});
 
 		try {
 			String libName = System.mapLibraryName("audio");
@@ -57,8 +62,12 @@ public class Anbu {
 			}
 		}
 
-		Anbu app = new Anbu(args);
-
+		try {
+			Anbu app = new Anbu(args);
+		} catch (Throwable t) {
+			CrashLogger.log("Anbu Initialization", "Fatal error during startup", t);
+			System.exit(1);
+		}
 	}
 
 	private final SDL sdl;
@@ -242,7 +251,9 @@ public class Anbu {
 		// au=new Audio();
 
 		if (args.length < 3) {
-			System.out.println("Số lượng tham số không đúng");
+			String err = "Số lượng tham số không đúng (yêu cầu ít nhất 3 tham số: <jarPath> <width> <height>)";
+			System.out.println(err);
+			CrashLogger.log("Anbu Initialization", err);
 			System.exit(0);
 		}
 
@@ -407,11 +418,15 @@ public class Anbu {
 
 			// Run jar
 			if (!Mobile.getPlatform().runJar()) {
-				System.out.println("Failed to run jar...");
+				String errMsg = "Failed to run JAR: " + args[0];
+				System.out.println(errMsg);
+				CrashLogger.log("Anbu RunJar", errMsg);
 				System.exit(0);
 			}
 		} else {
-			System.out.println("Couldn't load jar...");
+			String errMsg = "Couldn't load JAR: " + args[0];
+			System.out.println(errMsg);
+			CrashLogger.log("Anbu LoadJar", errMsg);
 			System.exit(0);
 		}
 	}
@@ -1171,8 +1186,9 @@ public class Anbu {
 				renderThread.start();
 
 			} catch (Exception e) {
-				System.out.println("Failed to start sdl_interface");
-				System.out.println(e.getMessage());
+				String errMsg = "Failed to start sdl_interface: " + e.getMessage();
+				System.out.println(errMsg);
+				CrashLogger.log("Anbu SDL", errMsg, e);
 				System.exit(0);
 			}
 		}
@@ -1238,27 +1254,12 @@ public class Anbu {
 									code = (din[1] << 24) | (din[2] << 16) | (din[3] << 8) | din[4];
 									boolean isPressed = din[0] % 2 != 0;
 
-									if (code == 11 || code == 0x1B || code == 0x4000004a) {
+									if (code == 0x1B || code == -1 || code == 0x4000004a) {
 										Mobile.destroy();
 										sdl.stop();
 										SdlMixerManager.shutdown();
 										System.exit(0);
 										return;
-									}
-									if (code == -1) {
-										if (isPressed) {
-											if (Mobile.sessions != null && !Mobile.sessions.isEmpty() && Mobile.activeSessionIndex >= 0) {
-												Mobile.closeSession(Mobile.activeSessionIndex);
-											}
-											if (Mobile.sessions == null || Mobile.sessions.isEmpty()) {
-												Mobile.destroy();
-												sdl.stop();
-												SdlMixerManager.shutdown();
-												System.exit(0);
-												return;
-											}
-										}
-										continue keyReadLoop;
 									}
 									if (code == 12) {
 										if (isPressed) {

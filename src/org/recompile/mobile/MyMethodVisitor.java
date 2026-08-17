@@ -68,6 +68,9 @@ public class MyMethodVisitor extends MethodVisitor {
 				} else if (name.equals("nanoTime")) {
 					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "nanoTime", "()J", false);
 					return;
+				} else if (name.equals("gc") && desc.equals("()V")) {
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "gc", "()V", false);
+					return;
 				}
 				break;
 			case "java/lang/Class":
@@ -84,6 +87,11 @@ public class MyMethodVisitor extends MethodVisitor {
 					return;
 				} else if (name.equals("sleep")) {
 					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "sleep", desc, false);
+					return;
+				} else if (name.equals("start") && desc.equals("()V")) {
+					mv.visitInsn(DUP);
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "registerThread", "(Ljava/lang/Thread;)V", false);
+					mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Thread", "start", "()V", false);
 					return;
 				}
 				break;
@@ -163,11 +171,14 @@ public class MyMethodVisitor extends MethodVisitor {
 			 */
 
 			case "java/lang/Runtime":
-				if (name.equals("getRuntime")) {
-					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "getRuntime",
-							"()Ljavax/microedition/shell/MidletRuntime;", false);
-					return;
-				} else if (name.equals("totalMemory")) {
+				/*
+				 * if (name.equals("getRuntime")) {
+				 * mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "getRuntime",
+				 * "()Ljavax/microedition/shell/MidletRuntime;", false);
+				 * return;
+				 * } else
+				 */
+				if (name.equals("totalMemory")) {
 					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", "totalMemory",
 							"(Ljava/lang/Object;)J", false);
 					return;

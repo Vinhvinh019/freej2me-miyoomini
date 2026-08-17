@@ -25,6 +25,7 @@ import java.io.IOException;
 
 import java.net.URL;
 import java.net.URLClassLoader;
+import org.recompile.freej2me.CrashLogger;
 
 import java.lang.ClassLoader;
 import java.lang.reflect.Constructor;
@@ -248,9 +249,10 @@ public class MIDletLoader extends URLClassLoader {
 		Method start;
 
 		if (className == null) {
-			System.out.println("Problem Constructing " + name + " class: null");
-			System.out.println("Reason: MIDlet-1 not found or manifest could not be read");
-			throw new RuntimeException("MIDlet-1 not found or manifest could not be read");
+			String err = "Problem Constructing " + name + " class: null (Reason: MIDlet-1 not found or manifest could not be read)";
+			System.out.println(err);
+			CrashLogger.log("MIDletLoader start", err);
+			throw new RuntimeException(err);
 		}
 
 		try {
@@ -267,6 +269,7 @@ public class MIDletLoader extends URLClassLoader {
 			System.out.println("Problem Constructing " + name + " class: " + className);
 			System.out.println("Reason: " + e.getMessage());
 			e.printStackTrace();
+			CrashLogger.log("MIDletLoader constructor", "Problem Constructing " + name + " class: " + className, e);
 			throw new RuntimeException("Problem Constructing " + name + " class: " + className, e);
 		}
 
@@ -289,6 +292,7 @@ public class MIDletLoader extends URLClassLoader {
 			} catch (Exception f) {
 				System.out.println("Can't Find startApp Method");
 				f.printStackTrace();
+				CrashLogger.log("MIDletLoader startApp Method", "Can't Find startApp Method for " + name, f);
 				throw new RuntimeException("Can't Find startApp Method", f);
 			}
 		}
@@ -298,6 +302,7 @@ public class MIDletLoader extends URLClassLoader {
 			start.invoke(mainInst);
 		} catch (Exception e) {
 			e.printStackTrace();
+			CrashLogger.log("MIDletLoader startApp", "Error invoking startApp on " + name, e);
 			throw new RuntimeException("Error starting MIDlet", e);
 		}
 	}

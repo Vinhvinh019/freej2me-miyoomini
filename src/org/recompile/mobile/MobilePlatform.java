@@ -22,6 +22,7 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Paths;
 import java.io.InputStream;
+import org.recompile.freej2me.CrashLogger;
 
 import java.awt.event.KeyEvent;
 
@@ -57,6 +58,68 @@ public class MobilePlatform {
 	public String rootPath = "";
 	public String originalJarUrl = "";
 	public String gameFileDir = ".";
+
+	public volatile boolean isDestroyed = false;
+	public final java.util.List<javax.microedition.shell.custom.Timer> timers = new java.util.concurrent.CopyOnWriteArrayList<>();
+	public final java.util.List<Thread> activeThreads = new java.util.concurrent.CopyOnWriteArrayList<>();
+	public ThreadGroup sessionThreadGroup;
+
+	public void registerTimer(javax.microedition.shell.custom.Timer timer) {
+		if (isDestroyed) {
+			try {
+				timer.cancel();
+			} catch (Throwable ignored) {}
+			return;
+		}
+		timers.add(timer);
+	}
+
+	public void unregisterTimer(javax.microedition.shell.custom.Timer timer) {
+		timers.remove(timer);
+	}
+
+	public void registerThread(Thread t) {
+		if (isDestroyed) {
+			try {
+				t.interrupt();
+			} catch (Throwable ignored) {}
+			return;
+		}
+		activeThreads.add(t);
+	}
+
+	public void unregisterThread(Thread t) {
+		activeThreads.remove(t);
+	}
+
+	public void destroyAllResources() {
+		isDestroyed = true;
+
+		// 1. Cancel all timers
+		for (javax.microedition.shell.custom.Timer t : timers) {
+			try {
+				t.cancel();
+			} catch (Throwable ignored) {}
+		}
+		timers.clear();
+
+		// 2. Interrupt all active threads
+		for (Thread t : activeThreads) {
+			try {
+				if (t != null && t.isAlive() && t != Thread.currentThread()) {
+					t.interrupt();
+				}
+			} catch (Throwable ignored) {}
+		}
+		activeThreads.clear();
+
+		// 3. Interrupt thread group if present
+		if (sessionThreadGroup != null) {
+			try {
+				sessionThreadGroup.interrupt();
+			} catch (Throwable ignored) {}
+		}
+	}
 
 	private int keyState = 0;
 	private int latchedKeyState = 0;
@@ -395,6 +458,7 @@ public class MobilePlatform {
 		} catch (Exception e) {
 			System.out.println(e.getMessage());
 			e.printStackTrace();
+			CrashLogger.log("MobilePlatform loadJar", "Failed to load JAR file: " + jarurl, e);
 			return false;
 		}
 
@@ -407,6 +471,7 @@ public class MobilePlatform {
 		} catch (Throwable e) {
 			System.out.println("Error Running Jar");
 			e.printStackTrace();
+			CrashLogger.log("MobilePlatform runJar", "Failed to start/run MIDlet loader for JAR: " + originalJarUrl, e);
 			return false;
 		}
 	}

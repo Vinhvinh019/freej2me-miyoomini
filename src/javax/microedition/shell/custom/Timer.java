@@ -24,30 +24,35 @@ import java.util.Date;
  * Prefer {@link java.util.concurrent.ScheduledThreadPoolExecutor
  * ScheduledThreadPoolExecutor} for new code.
  *
- * <p>Each timer has one thread on which tasks are executed sequentially. When
+ * <p>
+ * Each timer has one thread on which tasks are executed sequentially. When
  * this thread is busy running a task, runnable tasks may be subject to delays.
  *
- * <p>One-shot tasks are scheduled to run at an absolute time or after a relative
+ * <p>
+ * One-shot tasks are scheduled to run at an absolute time or after a relative
  * delay.
  *
- * <p>Recurring tasks are scheduled with either a fixed period or a fixed rate:
+ * <p>
+ * Recurring tasks are scheduled with either a fixed period or a fixed rate:
  * <ul>
- *   <li>With the default <strong>fixed-period execution</strong>, each
- *       successive run of a task is scheduled relative to the start time of
- *       the previous run, so two runs are never fired closer together in time
- *       than the specified {@code period}.
- *   <li>With <strong>fixed-rate execution</strong>, the start time of each
- *       successive run of a task is scheduled without regard for when the
- *       previous run took place. This may result in a series of bunched-up runs
- *       (one launched immediately after another) if delays prevent the timer
- *       from starting tasks on time.
+ * <li>With the default <strong>fixed-period execution</strong>, each
+ * successive run of a task is scheduled relative to the start time of
+ * the previous run, so two runs are never fired closer together in time
+ * than the specified {@code period}.
+ * <li>With <strong>fixed-rate execution</strong>, the start time of each
+ * successive run of a task is scheduled without regard for when the
+ * previous run took place. This may result in a series of bunched-up runs
+ * (one launched immediately after another) if delays prevent the timer
+ * from starting tasks on time.
  * </ul>
  *
- * <p>When a timer is no longer needed, users should call {@link #cancel}, which
+ * <p>
+ * When a timer is no longer needed, users should call {@link #cancel}, which
  * releases the timer's thread and other resources. Timers not explicitly
  * cancelled may hold resources indefinitely.
  *
- * <p>This class does not offer guarantees about the real-time nature of task
+ * <p>
+ * This class does not offer guarantees about the real-time nature of task
  * scheduling. Multiple threads can share a single timer without
  * synchronization.
  */
@@ -185,7 +190,7 @@ public class Timer {
         /**
          * Starts a new timer.
          *
-         * @param name thread's name
+         * @param name     thread's name
          * @param isDaemon daemon thread or not
          */
         TimerImpl(String name, boolean isDaemon) {
@@ -238,14 +243,16 @@ public class Timer {
                         // sleep!
                         try {
                             double speed = org.recompile.mobile.Mobile.getSpeedMultiplier();
-                            if (speed <= 0.001) speed = 1.0;
+                            if (speed <= 0.001)
+                                speed = 1.0;
                             long waitMs = (long) (timeToSleep / speed);
                             if (waitMs > 0) {
                                 this.wait(waitMs);
+                                continue;
                             }
                         } catch (InterruptedException ignored) {
                         }
-                        continue;
+
                     }
 
                     // no sleep is necessary before launching the task
@@ -281,7 +288,7 @@ public class Timer {
                 try {
                     task.run();
                     taskCompletedNormally = true;
-                // Changes: J2ME compat
+                    // Changes: J2ME compat
                 } catch (Throwable e) {
                     System.err.println("[TimerTask] Exception in timer task: " + e);
                     e.printStackTrace();
@@ -334,7 +341,8 @@ public class Timer {
             this.impl = impl;
         }
 
-        @Override protected void finalize() throws Throwable {
+        @Override
+        protected void finalize() throws Throwable {
             try {
                 synchronized (impl) {
                     impl.finished = true;
@@ -371,6 +379,13 @@ public class Timer {
         }
         this.impl = new TimerImpl(name, isDaemon);
         this.finalizer = new FinalizerHelper(impl);
+        org.recompile.mobile.MobilePlatform p = org.recompile.mobile.Mobile.threadPlatform.get();
+        if (p == null) {
+            p = org.recompile.mobile.Mobile.getPlatform();
+        }
+        if (p != null) {
+            p.registerTimer(this);
+        }
     }
 
     /**
@@ -383,9 +398,11 @@ public class Timer {
     }
 
     /**
-     * Creates a new {@code Timer} which may be specified to be run as a daemon thread.
+     * Creates a new {@code Timer} which may be specified to be run as a daemon
+     * thread.
      *
-     * @param isDaemon {@code true} if the {@code Timer}'s thread should be a daemon thread.
+     * @param isDaemon {@code true} if the {@code Timer}'s thread should be a daemon
+     *                 thread.
      */
     public Timer(boolean isDaemon) {
         this("Timer-" + Timer.nextId(), isDaemon);
@@ -405,6 +422,13 @@ public class Timer {
      */
     public void cancel() {
         impl.cancel();
+        org.recompile.mobile.MobilePlatform p = org.recompile.mobile.Mobile.threadPlatform.get();
+        if (p == null) {
+            p = org.recompile.mobile.Mobile.getPlatform();
+        }
+        if (p != null) {
+            p.unregisterTimer(this);
+        }
     }
 
     /**
@@ -426,14 +450,15 @@ public class Timer {
      * current time, it will be scheduled to be executed as soon as possible.
      *
      * @param task
-     *            the task to schedule.
+     *             the task to schedule.
      * @param when
-     *            time of execution.
+     *             time of execution.
      * @throws IllegalArgumentException
-     *                if {@code when.getTime() < 0}.
+     *                                  if {@code when.getTime() < 0}.
      * @throws IllegalStateException
-     *                if the {@code Timer} has been canceled, or if the task has been
-     *                scheduled or canceled.
+     *                                  if the {@code Timer} has been canceled, or
+     *                                  if the task has been
+     *                                  scheduled or canceled.
      */
     public void schedule(TimerTask task, Date when) {
         if (when.getTime() < 0) {
@@ -447,14 +472,15 @@ public class Timer {
      * Schedule a task for single execution after a specified delay.
      *
      * @param task
-     *            the task to schedule.
+     *              the task to schedule.
      * @param delay
-     *            amount of time in milliseconds before execution.
+     *              amount of time in milliseconds before execution.
      * @throws IllegalArgumentException
-     *                if {@code delay < 0}.
+     *                                  if {@code delay < 0}.
      * @throws IllegalStateException
-     *                if the {@code Timer} has been canceled, or if the task has been
-     *                scheduled or canceled.
+     *                                  if the {@code Timer} has been canceled, or
+     *                                  if the task has been
+     *                                  scheduled or canceled.
      */
     public void schedule(TimerTask task, long delay) {
         if (delay < 0) {
@@ -467,16 +493,17 @@ public class Timer {
      * Schedule a task for repeated fixed-delay execution after a specific delay.
      *
      * @param task
-     *            the task to schedule.
+     *               the task to schedule.
      * @param delay
-     *            amount of time in milliseconds before first execution.
+     *               amount of time in milliseconds before first execution.
      * @param period
-     *            amount of time in milliseconds between subsequent executions.
+     *               amount of time in milliseconds between subsequent executions.
      * @throws IllegalArgumentException
-     *                if {@code delay < 0} or {@code period <= 0}.
+     *                                  if {@code delay < 0} or {@code period <= 0}.
      * @throws IllegalStateException
-     *                if the {@code Timer} has been canceled, or if the task has been
-     *                scheduled or canceled.
+     *                                  if the {@code Timer} has been canceled, or
+     *                                  if the task has been
+     *                                  scheduled or canceled.
      */
     public void schedule(TimerTask task, long delay, long period) {
         if (delay < 0 || period <= 0) {
@@ -490,16 +517,18 @@ public class Timer {
      * has been reached.
      *
      * @param task
-     *            the task to schedule.
+     *               the task to schedule.
      * @param when
-     *            time of first execution.
+     *               time of first execution.
      * @param period
-     *            amount of time in milliseconds between subsequent executions.
+     *               amount of time in milliseconds between subsequent executions.
      * @throws IllegalArgumentException
-     *                if {@code when.getTime() < 0} or {@code period <= 0}.
+     *                                  if {@code when.getTime() < 0} or
+     *                                  {@code period <= 0}.
      * @throws IllegalStateException
-     *                if the {@code Timer} has been canceled, or if the task has been
-     *                scheduled or canceled.
+     *                                  if the {@code Timer} has been canceled, or
+     *                                  if the task has been
+     *                                  scheduled or canceled.
      */
     public void schedule(TimerTask task, Date when, long period) {
         if (period <= 0 || when.getTime() < 0) {
@@ -514,16 +543,17 @@ public class Timer {
      * has passed.
      *
      * @param task
-     *            the task to schedule.
+     *               the task to schedule.
      * @param delay
-     *            amount of time in milliseconds before first execution.
+     *               amount of time in milliseconds before first execution.
      * @param period
-     *            amount of time in milliseconds between subsequent executions.
+     *               amount of time in milliseconds between subsequent executions.
      * @throws IllegalArgumentException
-     *                if {@code delay < 0} or {@code period <= 0}.
+     *                                  if {@code delay < 0} or {@code period <= 0}.
      * @throws IllegalStateException
-     *                if the {@code Timer} has been canceled, or if the task has been
-     *                scheduled or canceled.
+     *                                  if the {@code Timer} has been canceled, or
+     *                                  if the task has been
+     *                                  scheduled or canceled.
      */
     public void scheduleAtFixedRate(TimerTask task, long delay, long period) {
         if (delay < 0 || period <= 0) {
@@ -537,16 +567,18 @@ public class Timer {
      * has been reached.
      *
      * @param task
-     *            the task to schedule.
+     *               the task to schedule.
      * @param when
-     *            time of first execution.
+     *               time of first execution.
      * @param period
-     *            amount of time in milliseconds between subsequent executions.
+     *               amount of time in milliseconds between subsequent executions.
      * @throws IllegalArgumentException
-     *                if {@code when.getTime() < 0} or {@code period <= 0}.
+     *                                  if {@code when.getTime() < 0} or
+     *                                  {@code period <= 0}.
      * @throws IllegalStateException
-     *                if the {@code Timer} has been canceled, or if the task has been
-     *                scheduled or canceled.
+     *                                  if the {@code Timer} has been canceled, or
+     *                                  if the task has been
+     *                                  scheduled or canceled.
      */
     public void scheduleAtFixedRate(TimerTask task, Date when, long period) {
         if (period <= 0 || when.getTime() < 0) {

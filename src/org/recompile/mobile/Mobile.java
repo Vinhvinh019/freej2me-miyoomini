@@ -17,6 +17,7 @@
 package org.recompile.mobile;
 
 import java.io.InputStream;
+import org.recompile.freej2me.CrashLogger;
 
 import javax.microedition.lcdui.Display;
 import javax.microedition.lcdui.Canvas;
@@ -172,8 +173,13 @@ public class Mobile {
 	}
 
 	public static void destroy() {
-		getPlatform().loader.destroy();
-
+		MobilePlatform p = getPlatform();
+		if (p != null) {
+			if (p.loader != null) {
+				p.loader.destroy();
+			}
+			p.destroyAllResources();
+		}
 	}
 
 	public static InputStream getMIDletResourceAsStream(String resource) {
@@ -223,7 +229,36 @@ public class Mobile {
 		return timeState.speedMultiplier;
 	}
 
+	public static void registerThread(Thread t) {
+		if (t == null) return;
+		MobilePlatform p = threadPlatform.get();
+		if (p == null) {
+			p = getPlatform();
+		}
+		if (p != null) {
+			p.registerThread(t);
+		}
+	}
+
+	private static long lastGcTime = 0;
+	public static void gc() {
+		long now = System.currentTimeMillis();
+		// Throttle manual GC calls from games to at most once per 60 seconds
+		if (now - lastGcTime > 60000) {
+			lastGcTime = now;
+			System.gc();
+		}
+	}
+
 	public static void sleep(long millis) throws InterruptedException {
+		MobilePlatform p = threadPlatform.get();
+		if (p != null && p.isDestroyed) {
+			throw new ThreadDeath();
+		}
+		if (p != null && p != getActivePlatform() && !runInBackground) {
+			Thread.sleep(50);
+			return;
+		}
 		long t = (long) (millis / timeState.speedMultiplier);
 		if (millis > 0 && t == 0) {
 			t = 1;
@@ -235,6 +270,14 @@ public class Mobile {
 	}
 
 	public static void sleep(long millis, int nanos) throws InterruptedException {
+		MobilePlatform p = threadPlatform.get();
+		if (p != null && p.isDestroyed) {
+			throw new ThreadDeath();
+		}
+		if (p != null && p != getActivePlatform() && !runInBackground) {
+			Thread.sleep(50);
+			return;
+		}
 		long totalNanos = millis * 1000000L + nanos;
 		long scaledNanos = (long) (totalNanos / timeState.speedMultiplier);
 		if (totalNanos > 0 && scaledNanos == 0) {
@@ -244,6 +287,10 @@ public class Mobile {
 	}
 
 	public static long currentTimeMillis() {
+		MobilePlatform p = threadPlatform.get();
+		if (p != null && p.isDestroyed) {
+			throw new ThreadDeath();
+		}
 		TimeState state = timeState;
 		long nowReal = System.currentTimeMillis();
 		long elapsedReal = nowReal - state.lastRealTime;
@@ -251,6 +298,10 @@ public class Mobile {
 	}
 
 	public static long nanoTime() {
+		MobilePlatform p = threadPlatform.get();
+		if (p != null && p.isDestroyed) {
+			throw new ThreadDeath();
+		}
 		TimeState state = timeState;
 		long nowNanoReal = System.nanoTime();
 		long elapsedNanoReal = nowNanoReal - state.lastNanoReal;
@@ -258,10 +309,26 @@ public class Mobile {
 	}
 
 	public static void wait(Object obj, long timeout) throws InterruptedException {
+		MobilePlatform p = threadPlatform.get();
+		if (p != null && p.isDestroyed) {
+			throw new ThreadDeath();
+		}
+		if (p != null && p != getActivePlatform() && !runInBackground) {
+			Thread.sleep(50);
+			return;
+		}
 		obj.wait((long) (timeout / timeState.speedMultiplier));
 	}
 
 	public static void wait(Object obj, long timeout, int nanos) throws InterruptedException {
+		MobilePlatform p = threadPlatform.get();
+		if (p != null && p.isDestroyed) {
+			throw new ThreadDeath();
+		}
+		if (p != null && p != getActivePlatform() && !runInBackground) {
+			Thread.sleep(50);
+			return;
+		}
 		long totalNanos = timeout * 1000000L + nanos;
 		long scaledNanos = (long) (totalNanos / timeState.speedMultiplier);
 		obj.wait(scaledNanos / 1000000L, (int) (scaledNanos % 1000000L));
@@ -457,6 +524,7 @@ public class Mobile {
 					t.printStackTrace();
 				}
 			}
+			sessionToClose.platform.destroyAllResources();
 		}
 
 		boolean alreadyRemoved = !sessions.contains(sessionToClose);
@@ -533,6 +601,7 @@ public class Mobile {
 						} catch (Throwable t) {
 						}
 					}
+					CrashLogger.log("SessionManager loadNewGame", "Failed to run JAR: " + jarPath);
 					org.recompile.freej2me.Anbu.OverlayText.show("Can't run this game!");
 					if (activeSessionIndex >= 0) {
 						switchToSession(activeSessionIndex);
@@ -542,6 +611,7 @@ public class Mobile {
 				}
 			} else {
 				System.out.println("[SessionManager] Failed to load JAR: " + jarPath);
+				CrashLogger.log("SessionManager loadNewGame", "Failed to load JAR: " + jarPath);
 				if (newPlatform.loader != null) {
 					try {
 						newPlatform.loader.destroy();
@@ -556,6 +626,7 @@ public class Mobile {
 			}
 
 		} catch (Throwable e) {
+			CrashLogger.log("SessionManager loadNewGame", "Exception while loading new game: " + jarPath, e);
 			org.recompile.freej2me.Anbu.OverlayText.show("Can't run this game!");
 			e.printStackTrace();
 			if (activeSessionIndex >= 0) {
@@ -585,7 +656,7 @@ public class Mobile {
 	}
 
 	public static void gc(Object r) {
-		javax.microedition.shell.MidletRuntime.getRuntime().gc();
+		gc();
 	}
 
 	public static void exit(Object r, int status) {

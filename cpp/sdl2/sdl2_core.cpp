@@ -15,9 +15,112 @@ Shared Core Engine (sdl2_core)
 #include <dirent.h>
 #include <algorithm>
 #include <sys/stat.h>
-
+/// Crash log
+#include <signal.h>
+#include <time.h>
+#include <unistd.h>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <execinfo.h>
+#endif
+/// End crash log
 static DeviceConfig g_config;
+/// Crash log
 
+// Forward declaration of session variables used in logging
+extern int c_sessionIndex;
+extern std::vector<std::string> c_sessionNames;
+
+// Crash Logger for SDL2 Core
+static void log_sdl_crash(const char* title, const char* details)
+{
+	FILE* f = fopen("crash.log", "a");
+	if (f)
+	{
+		time_t now = time(NULL);
+		char time_str[64];
+		struct tm tm_info;
+		localtime_r(&now, &tm_info);
+		strftime(time_str, sizeof(time_str), "%Y-%m-%d %H:%M:%S", &tm_info);
+
+		fprintf(f, "================================================================================\n");
+		fprintf(f, "[CRASH / FATAL ERROR] %s\n", time_str);
+		fprintf(f, "Component: SDL2 CORE (C++)\n");
+		fprintf(f, "Source: %s\n", title ? title : "SDL Core");
+		if (details && details[0] != '\0') {
+			fprintf(f, "Message: %s\n", details);
+		}
+		if (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionNames.size()) {
+			fprintf(f, "Active Game: %s\n", c_sessionNames[c_sessionIndex].c_str());
+			fprintf(f, "Session: %d / %d\n", c_sessionIndex + 1, (int)c_sessionNames.size());
+		}
+		fprintf(f, "================================================================================\n\n");
+		fflush(f);
+		fclose(f);
+	}
+	std::cerr << "[SDL2 FATAL] " << (title ? title : "") << ": " << (details ? details : "") << std::endl;
+}
+
+static void sdl_crash_signal_handler(int sig, siginfo_t *info, void *context)
+{
+	const char* sig_name = "UNKNOWN_SIGNAL";
+	switch(sig) {
+		case SIGSEGV: sig_name = "SIGSEGV (Segmentation Fault)"; break;
+		case SIGABRT: sig_name = "SIGABRT (Abort)"; break;
+		case SIGFPE:  sig_name = "SIGFPE (Floating Point Exception)"; break;
+		case SIGILL:  sig_name = "SIGILL (Illegal Instruction)"; break;
+		case SIGBUS:  sig_name = "SIGBUS (Bus Error)"; break;
+		case SIGTERM: sig_name = "SIGTERM (Termination Request)"; break;
+	}
+
+	FILE* f = fopen("crash.log", "a");
+	if (f)
+	{
+		time_t now = time(NULL);
+		char time_str[64];
+		struct tm tm_info;
+		localtime_r(&now, &tm_info);
+		strftime(time_str, sizeof(time_str), "%Y-%m-%d %H:%M:%S", &tm_info);
+
+		fprintf(f, "================================================================================\n");
+		fprintf(f, "[CRASH / FATAL SIGNAL] %s\n", time_str);
+		fprintf(f, "Component: SDL2 CORE (C++)\n");
+		fprintf(f, "Signal: %s (Code: %d)\n", sig_name, sig);
+		if (info && info->si_addr) {
+			fprintf(f, "Fault Address: %p\n", info->si_addr);
+		}
+		if (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionNames.size()) {
+			fprintf(f, "Active Game: %s\n", c_sessionNames[c_sessionIndex].c_str());
+			fprintf(f, "Session: %d / %d\n", c_sessionIndex + 1, (int)c_sessionNames.size());
+		}
+#if defined(__linux__) && !defined(__ANDROID__)
+		void *callstack[32];
+		int frames = backtrace(callstack, 32);
+		fprintf(f, "Callstack Backtrace (%d frames):\n", frames);
+		backtrace_symbols_fd(callstack, frames, fileno(f));
+#endif
+		fprintf(f, "================================================================================\n\n");
+		fflush(f);
+		fclose(f);
+	}
+
+	signal(sig, SIG_DFL);
+	raise(sig);
+}
+
+static void setup_crash_signals()
+{
+	struct sigaction sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_sigaction = sdl_crash_signal_handler;
+	sa.sa_flags = SA_SIGINFO;
+
+	sigaction(SIGSEGV, &sa, NULL);
+	sigaction(SIGABRT, &sa, NULL);
+	sigaction(SIGFPE,  &sa, NULL);
+	sigaction(SIGILL,  &sa, NULL);
+	sigaction(SIGBUS,  &sa, NULL);
+}
+/// end crash log
 #define M_UP (g_config.key_map.btn_up)
 #define M_DOWN (g_config.key_map.btn_down)
 #define M_LEFT (g_config.key_map.btn_left)
@@ -1554,13 +1657,17 @@ void init(int scale_quality = 0)
 
 	if (source_width == 0 || source_height == 0)
 	{
-		std::cout << "anbu: Neither width nor height parameters can be 0." << std::endl;
+		std::string err = "anbu: Neither width nor height parameters can be 0 (got " + std::to_string(source_width) + "x" + std::to_string(source_height) + ").";
+		std::cout << err << std::endl;
+		log_sdl_crash("Invalid Dimensions", err.c_str());
 		exit(0);
 	}
 
 	if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK) < 0) 
 	{
-		std::cout<<"SDL无法初始化! SDL_Error: "<<SDL_GetError()<<std::endl;
+		std::string err = std::string("SDL initialization failed: ") + SDL_GetError();
+		std::cout << err << std::endl;
+		log_sdl_crash("SDL_Init Failed", err.c_str());
 		exit(0);
 	}
 	
@@ -1580,17 +1687,27 @@ void init(int scale_quality = 0)
 	}
 	catch(std::exception& e)
 	{
-		std::cout << "SDL_CreateWindow err:"<<e.what() << std::endl;
+		std::string err = std::string("SDL_CreateWindow exception: ") + e.what();
+		std::cout << err << std::endl;
+		log_sdl_crash("SDL_CreateWindow Exception", err.c_str());
 		exit(-1);
 	}
 	
 	if(mWindow == NULL) {
-        std::cout<<"Could not create window: "<<SDL_GetError()<<std::endl;
-        exit(-1);
-    }
+		std::string err = std::string("Could not create window: ") + SDL_GetError();
+		std::cout << err << std::endl;
+		log_sdl_crash("SDL_CreateWindow Failed", err.c_str());
+		exit(-1);
+	}
 
 	Uint32 render_flag = SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC;
-    mRenderer = SDL_CreateRenderer(mWindow, -1, render_flag);
+	mRenderer = SDL_CreateRenderer(mWindow, -1, render_flag);
+	if(mRenderer == NULL) {
+		std::string err = std::string("Could not create renderer: ") + SDL_GetError();
+		std::cout << err << std::endl;
+		log_sdl_crash("SDL_CreateRenderer Failed", err.c_str());
+		exit(-1);
+	}
 	
     SDL_RenderSetLogicalSize(mRenderer, display_width, display_height);
     SDL_SetRenderDrawColor(mRenderer, 0, 0, 0, 255);
@@ -2510,6 +2627,7 @@ int loadConfig() {
 
 int sdl2_core_main(int argc, char* argv[], const DeviceConfig& config)
 {
+	setup_crash_signals();
 	g_config = config;
 	defaultKeymap();
 
@@ -2573,6 +2691,7 @@ int sdl2_core_main(int argc, char* argv[], const DeviceConfig& config)
 		display_height = (g_config.screen_height > 0) ? g_config.screen_height : 480;
 	}
 	else{
+		log_sdl_crash("Argument Error", "Too few arguments provided to sdl_interface (argc < 3).");
 		exit(0);
 	}
 	
@@ -2583,6 +2702,7 @@ int sdl2_core_main(int argc, char* argv[], const DeviceConfig& config)
 	if (pthread_create(&t_capturing, 0, &startCapturing, NULL))
 	{
 		std::cout << "Unable to start thread, exiting ..." << std::endl;
+		log_sdl_crash("Thread Creation Failed", "Unable to start video capture pthread.");
 		SDL_Quit();
 		return 1;
 	}
