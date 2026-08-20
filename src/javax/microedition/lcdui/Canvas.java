@@ -184,7 +184,7 @@ public abstract class Canvas extends Displayable {
 	}
 
 	public boolean hasPointerEvents() {
-		return true;
+		return false;
 	}
 
 	public boolean hasPointerMotionEvents() {
@@ -272,10 +272,18 @@ public abstract class Canvas extends Displayable {
 					cw = width;
 					ch = height;
 				}
-				if (cx < 0) { cw += cx; cx = 0; }
-				if (cy < 0) { ch += cy; cy = 0; }
-				if (cx + cw > platformImage.width) cw = platformImage.width - cx;
-				if (cy + ch > platformImage.height) ch = platformImage.height - cy;
+				if (cx < 0) {
+					cw += cx;
+					cx = 0;
+				}
+				if (cy < 0) {
+					ch += cy;
+					cy = 0;
+				}
+				if (cx + cw > platformImage.width)
+					cw = platformImage.width - cx;
+				if (cy + ch > platformImage.height)
+					ch = platformImage.height - cy;
 
 				if (cw > 0 && ch > 0) {
 					Mobile.getPlatform().repaint(platformImage, cx, cy, cw, ch);

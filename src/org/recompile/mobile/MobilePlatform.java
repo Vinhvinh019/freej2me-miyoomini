@@ -219,6 +219,9 @@ public class MobilePlatform {
 
 		lcd = new PlatformImage(width, height);
 		gc = lcd.getGraphics();
+		if (org.recompile.freej2me.Anbu.instance != null) {
+			org.recompile.freej2me.Anbu.instance.setLcdDimensions(width, height);
+		}
 	}
 
 	public BufferedImage getLCD() {
@@ -318,24 +321,45 @@ public class MobilePlatform {
 		}
 	}
 
-	public void pointerDragged(int x, int y) {
-		Display d = Mobile.getActiveDisplay();
-		if (d != null && d.getCurrent() != null) {
-			d.getCurrent().pointerDragged(x, y);
+	public void pointerDragged(final int x, final int y) {
+		Display disp = Mobile.getActiveDisplay();
+		if (disp != null) {
+			disp.callSerially(new Runnable() {
+				public void run() {
+					Display d = Mobile.getActiveDisplay();
+					if (d != null && d.getCurrent() != null) {
+						d.getCurrent().pointerDragged(x, y);
+					}
+				}
+			});
 		}
 	}
 
-	public void pointerPressed(int x, int y) {
-		Display d = Mobile.getActiveDisplay();
-		if (d != null && d.getCurrent() != null) {
-			d.getCurrent().pointerPressed(x, y);
+	public void pointerPressed(final int x, final int y) {
+		Display disp = Mobile.getActiveDisplay();
+		if (disp != null) {
+			disp.callSerially(new Runnable() {
+				public void run() {
+					Display d = Mobile.getActiveDisplay();
+					if (d != null && d.getCurrent() != null) {
+						d.getCurrent().pointerPressed(x, y);
+					}
+				}
+			});
 		}
 	}
 
-	public void pointerReleased(int x, int y) {
-		Display d = Mobile.getActiveDisplay();
-		if (d != null && d.getCurrent() != null) {
-			d.getCurrent().pointerReleased(x, y);
+	public void pointerReleased(final int x, final int y) {
+		Display disp = Mobile.getActiveDisplay();
+		if (disp != null) {
+			disp.callSerially(new Runnable() {
+				public void run() {
+					Display d = Mobile.getActiveDisplay();
+					if (d != null && d.getCurrent() != null) {
+						d.getCurrent().pointerReleased(x, y);
+					}
+				}
+			});
 		}
 	}
 
@@ -503,15 +527,22 @@ public class MobilePlatform {
 			this.appName = appname;
 			if (this.config == null) {
 				this.config = new org.recompile.freej2me.SDLConfig();
-				this.config.init(appname + lcdWidth + lcdHeight);
+				this.config.init(appname);
 			}
+			try {
+				int confW = Integer.parseInt(this.config.settings.getOrDefault("width", String.valueOf(this.lcdWidth)));
+				int confH = Integer.parseInt(this.config.settings.getOrDefault("height", String.valueOf(this.lcdHeight)));
+				if (confW > 0 && confH > 0 && (confW != this.lcdWidth || confH != this.lcdHeight)) {
+					resizeLCD(confW, confH);
+				}
+			} catch (Throwable ignored) {}
 			double initialSpeed = 1.0;
 			try {
 				initialSpeed = Double.parseDouble(this.config.settings.getOrDefault("speedMultiplier", "1.0"));
 			} catch (Throwable ignored) {}
 			setSpeedMultiplier(initialSpeed);
 
-			loader = new MIDletLoader(new URL[] { jar }, jarurl, appname + lcdWidth + lcdHeight);
+			loader = new MIDletLoader(new URL[] { jar }, jarurl, appname);
 			// Save box art PNG and temp BMP for menu icons
 			try {
 				org.recompile.freej2me.Anbu.checkAndSaveMIDletIcon(jarurl, loader);

@@ -95,6 +95,17 @@ public abstract class MIDlet {
 				+ ", Active index: " + org.recompile.mobile.Mobile.activeSessionIndex
 				+ ", Sessions count: " + org.recompile.mobile.Mobile.sessions.size());
 
+		if (org.recompile.mobile.Mobile.isRestartingSession) {
+			System.out.println("[notifyDestroyed] Session is restarting, skipping session removal.");
+			try {
+				destroyApp(true);
+			} catch (Exception e) {
+				System.out.println("[notifyDestroyed] Exception during destroyApp: " + e.getMessage());
+			}
+			destroying = false;
+			return;
+		}
+
 		// If this MIDlet is not the active session (i.e., it is in the background),
 		// we ignore the destroy request to keep it alive in the session history so the
 		// user can return to it.

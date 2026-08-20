@@ -308,7 +308,7 @@ public class Anbu {
 		// Audio.setVol(soundLevel);
 
 		config = new SDLConfig();
-		config.init(appname + lcdWidth + lcdHeight);
+		config.init(appname);
 		if (Mobile.getActivePlatform() != null) {
 			Mobile.getActivePlatform().config = config;
 			Mobile.getActivePlatform().appName = appname;
@@ -340,58 +340,66 @@ public class Anbu {
 					}
 					lastFrameSentRealTime = now;
 
+					MobilePlatform ap = Mobile.getActivePlatform();
+					int curLcdW = (ap != null) ? ap.lcdWidth : lcdWidth;
+					int curLcdH = (ap != null) ? ap.lcdHeight : lcdHeight;
+					lcdWidth = curLcdW;
+					lcdHeight = curLcdH;
+
 					int[] data = freeFrameBuffers.poll();
-					if (data == null || data.length != lcdWidth * lcdHeight) {
-						data = new int[lcdWidth * lcdHeight];
+					if (data == null || data.length != curLcdW * curLcdH) {
+						data = new int[curLcdW * curLcdH];
 					}
 
 					try {
 						if (OverlayText.overlayText != null) {
-							java.awt.image.BufferedImage img = Mobile.getActivePlatform().getLCD();
-							java.awt.Graphics2D gg = img.createGraphics();
-							gg.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
-									java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+							java.awt.image.BufferedImage img = (ap != null) ? ap.getLCD() : null;
+							if (img != null) {
+								java.awt.Graphics2D gg = img.createGraphics();
+								gg.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+										java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 
-							java.awt.Font boldFont = getFont().deriveFont(java.awt.Font.BOLD);
-							gg.setFont(boldFont);
+								java.awt.Font boldFont = getFont().deriveFont(java.awt.Font.BOLD);
+								gg.setFont(boldFont);
 
-							String text = OverlayText.overlayText;
-							java.awt.FontMetrics fm = gg.getFontMetrics();
-							int textWidth = fm.stringWidth(text);
-							int textHeight = fm.getHeight();
-							int ascent = fm.getAscent();
+								String text = OverlayText.overlayText;
+								java.awt.FontMetrics fm = gg.getFontMetrics();
+								int textWidth = fm.stringWidth(text);
+								int textHeight = fm.getHeight();
+								int ascent = fm.getAscent();
 
-							int x = 10;
-							int y = 10;
-							int paddingX = 8;
-							int paddingY = 4;
+								int x = 10;
+								int y = 10;
+								int paddingX = 8;
+								int paddingY = 4;
 
-							gg.setColor(new java.awt.Color(20, 20, 20, 190));
-							gg.fillRoundRect(x, y, textWidth + paddingX * 2, textHeight + paddingY * 2, 6, 6);
+								gg.setColor(new java.awt.Color(20, 20, 20, 190));
+								gg.fillRoundRect(x, y, textWidth + paddingX * 2, textHeight + paddingY * 2, 6, 6);
 
-							gg.setColor(new java.awt.Color(200, 200, 200, 200));
-							gg.drawRoundRect(x, y, textWidth + paddingX * 2, textHeight + paddingY * 2, 6, 6);
+								gg.setColor(new java.awt.Color(200, 200, 200, 200));
+								gg.drawRoundRect(x, y, textWidth + paddingX * 2, textHeight + paddingY * 2, 6, 6);
 
-							gg.setColor(java.awt.Color.BLACK);
-							gg.drawString(text, x + paddingX + 1, y + paddingY + ascent + 1);
+								gg.setColor(java.awt.Color.BLACK);
+								gg.drawString(text, x + paddingX + 1, y + paddingY + ascent + 1);
 
-							gg.setColor(java.awt.Color.WHITE);
-							gg.drawString(text, x + paddingX, y + paddingY + ascent);
+								gg.setColor(java.awt.Color.WHITE);
+								gg.drawString(text, x + paddingX, y + paddingY + ascent);
 
-							gg.dispose();
+								gg.dispose();
+							}
 						}
 					} catch (Exception ex) {
 					}
 					// Keyboard is now rendered by C++ SDL2 - no drawing here
 
-					BufferedImage lcdCanvas = Mobile.getActivePlatform().getLCD();
+					BufferedImage lcdCanvas = (ap != null) ? ap.getLCD() : null;
 					if (lcdCanvas != null
 							&& lcdCanvas.getRaster().getDataBuffer() instanceof java.awt.image.DataBufferInt) {
 						int[] srcPixels = ((java.awt.image.DataBufferInt) lcdCanvas.getRaster().getDataBuffer())
 								.getData();
 						System.arraycopy(srcPixels, 0, data, 0, Math.min(srcPixels.length, data.length));
 					} else if (lcdCanvas != null) {
-						lcdCanvas.getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
+						lcdCanvas.getRGB(0, 0, curLcdW, curLcdH, data, 0, curLcdW);
 					}
 
 					if (!pendingFrameBuffers.offer(data)) {
@@ -410,8 +418,16 @@ public class Anbu {
 			// Extract and save MIDlet icon to box art directory if needed
 			checkAndSaveMIDletIcon(args[0], Mobile.getPlatform().loader);
 
-			// Start SDL
+			// Synchronize lcdWidth & lcdHeight after loadJar (which may have loaded custom width & height from game.conf)
+			if (Mobile.getPlatform() != null) {
+				lcdWidth = Mobile.getPlatform().lcdWidth;
+				lcdHeight = Mobile.getPlatform().lcdHeight;
+				if (config != null) {
+					screenRotation = Integer.parseInt(config.settings.getOrDefault("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
+				}
+			}
 
+			// Start SDL
 			sdl.start();
 
 			if (configuringKeys) {
@@ -507,11 +523,29 @@ public class Anbu {
 				showfps += 1;
 			}
 
-			int W = lcdWidth;
-			int H = lcdHeight;
-			byte[] frameBytes = getFrameBytesBuffer(W * H * 2);
+			MobilePlatform ap = Mobile.getActivePlatform();
+			int W = (ap != null) ? ap.lcdWidth : lcdWidth;
+			int H = (ap != null) ? ap.lcdHeight : lcdHeight;
+			if (data == null || data.length != W * H) {
+				return;
+			}
+			int effectiveWidth = (screenRotation == 1 || screenRotation == 3) ? H : W;
+			int effectiveHeight = (screenRotation == 1 || screenRotation == 3) ? W : H;
+			int numBytes = effectiveWidth * effectiveHeight * 2;
+			byte[] frameBytes = getFrameBytesBuffer(8 + numBytes);
+
+			// 8-byte frame header for dynamic resolution & rotation synchronization
+			frameBytes[0] = (byte) 0x55;
+			frameBytes[1] = (byte) 0xAA;
+			frameBytes[2] = (byte) ((effectiveWidth >> 8) & 0xFF);
+			frameBytes[3] = (byte) (effectiveWidth & 0xFF);
+			frameBytes[4] = (byte) ((effectiveHeight >> 8) & 0xFF);
+			frameBytes[5] = (byte) (effectiveHeight & 0xFF);
+			frameBytes[6] = (byte) (screenRotation & 0xFF);
+			frameBytes[7] = 0;
+
 			if (screenRotation == 0) {
-				int ptr = 0;
+				int ptr = 8;
 				for (int i = 0; i < data.length; i++) {
 					int c = data[i];
 					int rgb565 = ((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F);
@@ -533,14 +567,14 @@ public class Anbu {
 							dest_idx = (W - 1 - x) * H + y;
 						}
 
-						frameBytes[2 * dest_idx] = (byte) (rgb565 & 0xFF);
-						frameBytes[2 * dest_idx + 1] = (byte) ((rgb565 >> 8) & 0xFF);
+						frameBytes[8 + 2 * dest_idx] = (byte) (rgb565 & 0xFF);
+						frameBytes[8 + 2 * dest_idx + 1] = (byte) ((rgb565 >> 8) & 0xFF);
 					}
 				}
 			}
 
 			if (sdl.frame != null) {
-				sdl.frame.write(frameBytes);
+				sdl.frame.write(frameBytes, 0, 8 + numBytes);
 				sdl.frame.flush();
 			} else if (!sdl.restarting) {
 				throw new java.io.IOException("SDL frame stream is null");
@@ -1327,27 +1361,49 @@ public class Anbu {
 									}
 								}
 									return;
-								case 1:// Chế độ cảm ứng (chạm)
+								case 1: // Chế độ cảm ứng (chạm)
+								{
+									int rawX = ((din[1] & 0xFF) << 8) | (din[2] & 0xFF);
+									int rawY = ((din[3] & 0xFF) << 8) | (din[4] & 0xFF);
 
-									x = ((din[1] << 8) & 0xFF00) | (din[2] & 0x00FF);
-									y = ((din[3] << 8) & 0xFF00) | (din[4] & 0x00FF);
+									int canvasX = rawX;
+									int canvasY = rawY;
+									int W = lcdWidth;
+									int H = lcdHeight;
 
-									if (din[0] % 2 == 0)// Nhả
-									{
-
-										MobilePlatform ap = Mobile.getActivePlatform();
-										if (ap != null) ap.pointerReleased(x, y);
-
-										press = false;
-									} else {
-										if (press)
-											return;
-										// System.out.println("Chuột nhấn x:"+x+" y:"+y);
-										MobilePlatform ap = Mobile.getActivePlatform();
-										if (ap != null) ap.pointerPressed(x, y);
-
-										press = true;
+									if (screenRotation == 1) { // 90 deg clockwise
+										canvasX = rawY;
+										canvasY = H - 1 - rawX;
+									} else if (screenRotation == 2) { // 180 deg
+										canvasX = W - 1 - rawX;
+										canvasY = H - 1 - rawY;
+									} else if (screenRotation == 3) { // 270 deg
+										canvasX = W - 1 - rawY;
+										canvasY = rawX;
 									}
+
+									if (canvasX < 0) canvasX = 0;
+									if (canvasY < 0) canvasY = 0;
+									if (canvasX >= W && W > 0) canvasX = W - 1;
+									if (canvasY >= H && H > 0) canvasY = H - 1;
+
+									boolean isTouchPressed = (din[0] & 0x01) != 0;
+
+									MobilePlatform ap = Mobile.getActivePlatform();
+									if (ap != null) {
+										if (isTouchPressed) {
+											if (!press) {
+												ap.pointerPressed(canvasX, canvasY);
+												press = true;
+											} else {
+												ap.pointerDragged(canvasX, canvasY);
+											}
+										} else {
+											ap.pointerReleased(canvasX, canvasY);
+											press = false;
+										}
+									}
+								}
 									return;
 								/*
 								 * case 1: mobikey = getMobileKeyPad(code); break;
@@ -1400,6 +1456,22 @@ public class Anbu {
 	public static volatile int rightJoyX = 0;
 	public static volatile int rightJoyY = 0;
 
+	public static final int[][] RESOLUTION_PRESETS = {
+		{ 128, 128 },
+		{ 128, 160 },
+		{ 240, 320 },
+		{ 320, 240 },
+		{ 360, 640 }
+	};
+
+	public void setLcdDimensions(int w, int h) {
+		this.lcdWidth = w;
+		this.lcdHeight = h;
+		if (config != null) {
+			this.screenRotation = Integer.parseInt(config.settings.getOrDefault("rotation_" + w + "x" + h, "0"));
+		}
+	}
+
 	private void applyIncCharWidth(int value) {
 	}
 
@@ -1427,20 +1499,34 @@ public class Anbu {
 	}
 
 	public static void forceRepaint() {
-		// if (Mobile.getPlatform() != null && Mobile.getPlatform().painter != null) {
-		// Mobile.getPlatform().painter.run();
-		// }
-		if (javax.microedition.lcdui.Display.display != null
-				&& javax.microedition.lcdui.Display.display.getCurrent() != null) {
-			javax.microedition.lcdui.Displayable current = javax.microedition.lcdui.Display.display.getCurrent();
+		final javax.microedition.lcdui.Display disp = org.recompile.mobile.Mobile.getActiveDisplay();
+		if (disp != null && disp.getCurrent() != null) {
+			javax.microedition.lcdui.Displayable current = disp.getCurrent();
 			if (current instanceof javax.microedition.lcdui.Canvas) {
 				((javax.microedition.lcdui.Canvas) current).repaint();
 			} else {
-				if (org.recompile.mobile.Mobile.getPlatform() != null
-						&& org.recompile.mobile.Mobile.getPlatform().painter != null) {
-					org.recompile.mobile.Mobile.getPlatform().painter.run();
-				}
+				current.render();
 			}
+			try {
+				disp.callSerially(new Runnable() {
+					public void run() {
+						javax.microedition.lcdui.Display d = org.recompile.mobile.Mobile.getActiveDisplay();
+						if (d != null && d.getCurrent() != null) {
+							javax.microedition.lcdui.Displayable c = d.getCurrent();
+							if (c instanceof javax.microedition.lcdui.Canvas) {
+								((javax.microedition.lcdui.Canvas) c).repaint();
+							} else {
+								c.render();
+							}
+						}
+					}
+				});
+			} catch (Throwable ignored) {
+			}
+		}
+		org.recompile.mobile.MobilePlatform ap = org.recompile.mobile.Mobile.getActivePlatform();
+		if (ap != null && ap.painter != null) {
+			ap.painter.run();
 		}
 	}
 
@@ -1474,11 +1560,18 @@ public class Anbu {
 
 			case 0x03: // CMD_SET_ROTATION
 				screenRotation = value;
-				config.settings.put("rotation_" + lcdWidth + "x" + lcdHeight, String.valueOf(screenRotation));
-				config.saveConfig();
+				org.recompile.mobile.MobilePlatform apRot = org.recompile.mobile.Mobile.getActivePlatform();
+				if (apRot != null && apRot.config != null) {
+					apRot.config.settings.put("rotation_" + apRot.lcdWidth + "x" + apRot.lcdHeight, String.valueOf(screenRotation));
+					apRot.config.saveConfig();
+				} else if (config != null) {
+					config.settings.put("rotation_" + lcdWidth + "x" + lcdHeight, String.valueOf(screenRotation));
+					config.saveConfig();
+				}
 				guideShowing = false;
-				sdl.restart();
 				GetConfigKey();
+				forceRepaint();
+				org.recompile.mobile.Mobile.saveStateFile();
 				break;
 
 			case 0x04: // CMD_SET_SPEED
@@ -1522,7 +1615,38 @@ public class Anbu {
 				config.settings.put("scaleQuality", String.valueOf(scaleQuality));
 				config.saveConfig();
 				guideShowing = false;
-				sdl.restart();
+				forceRepaint();
+				break;
+
+			case 0x10: // CMD_SET_RESOLUTION
+				if (value >= 0 && value < RESOLUTION_PRESETS.length) {
+					int newW = RESOLUTION_PRESETS[value][0];
+					int newH = RESOLUTION_PRESETS[value][1];
+					org.recompile.mobile.MobilePlatform ap = org.recompile.mobile.Mobile.getActivePlatform();
+					if (ap != null) {
+						boolean resChanged = (ap.lcdWidth != newW || ap.lcdHeight != newH);
+						ap.lcdWidth = newW;
+						ap.lcdHeight = newH;
+						lcdWidth = newW;
+						lcdHeight = newH;
+						if (ap.config != null) {
+							ap.config.settings.put("width", String.valueOf(newW));
+							ap.config.settings.put("height", String.valueOf(newH));
+							ap.config.saveConfig();
+						}
+						if (resChanged) {
+							new Thread(new Runnable() {
+								public void run() {
+									OverlayText.show("Restarting...");
+									org.recompile.mobile.Mobile.restartSession(org.recompile.mobile.Mobile.activeSessionIndex);
+								}
+							}).start();
+						} else {
+							forceRepaint();
+							org.recompile.mobile.Mobile.saveStateFile();
+						}
+					}
+				}
 				break;
 
 			case 0x0A: // CMD_KEY_CONFIG

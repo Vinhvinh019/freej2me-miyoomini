@@ -140,6 +140,8 @@ static void setup_crash_signals()
 #define M_QUIT1 (g_config.key_map.btn_quit1)
 #define M_QUIT2 (g_config.key_map.btn_quit2)
 #define M_MENU (g_config.key_map.btn_menu)
+#define M_L3 (g_config.key_map.btn_l3)
+#define M_R3 (g_config.key_map.btn_r3)
 
 #define BYTES 2
 
@@ -175,34 +177,16 @@ SDL_Window *mWindow;
 
 SDL_Joystick *g_joystick = NULL;
 
-short joymouseX = 0;
-short joymouseY = 0;
+// Crosshair / Pointer state
+float cursor_x = 0.0f;
+float cursor_y = 0.0f;
+bool crosshair_visible = false;
+bool touch_pressed = false;
+uint32_t last_crosshair_activity_time = 0;
+float rjoy_axis_x = 0.0f;
+float rjoy_axis_y = 0.0f;
 bool use_mouse = 0;
-
-unsigned char joymouseImage[374] =
-{
-	0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,
-	0,0,0,0,1,2,2,1,0,0,0,0,0,0,0,0,0,
-	0,0,0,0,1,2,2,1,0,0,0,0,0,0,0,0,0,
-	0,0,0,0,1,2,2,1,0,0,0,0,0,0,0,0,0,
-	0,0,0,0,1,2,2,1,1,1,0,0,0,0,0,0,0,
-	0,0,0,0,1,2,2,1,2,2,1,1,1,0,0,0,0,
-	0,0,0,0,1,2,2,1,2,2,1,2,2,1,1,0,0,
-	0,0,0,0,1,2,2,1,2,2,1,2,2,1,2,1,0,
-	1,1,1,0,1,2,2,1,2,2,1,2,2,1,2,2,1,
-	1,2,2,1,1,2,2,2,2,2,2,2,2,1,2,2,1,
-	1,2,2,2,1,2,2,2,2,2,2,2,2,2,2,2,1,
-	0,1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1,
-	0,0,1,2,2,2,2,2,2,2,2,2,2,2,2,2,1,
-	0,0,1,2,2,2,2,2,2,2,2,2,2,2,2,2,1,
-	0,0,0,1,2,2,2,2,2,2,2,2,2,2,2,2,1,
-	0,0,0,1,2,2,2,2,2,2,2,2,2,2,2,1,0,
-	0,0,0,0,1,2,2,2,2,2,2,2,2,2,2,1,0,
-	0,0,0,0,1,2,2,2,2,2,2,2,2,2,2,1,0,
-	0,0,0,0,0,1,2,2,2,2,2,2,2,2,1,0,0,
-	0,0,0,0,0,1,2,2,2,2,2,2,2,2,1,0,0,
-	0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,0,0
-};
+SDL_Rect g_dest = { 0, 0, 640, 480 };
 
 #define KEYHOLD_TIMER_FIRST   12
 #define KEYHOLD_TIMER         3
@@ -589,6 +573,24 @@ void tick()
 	}
 }
 
+void sendTouchEvent(int x, int y, bool pressed)
+{
+	if (x < 0) x = 0;
+	if (y < 0) y = 0;
+	if (source_width > 0 && x >= source_width) x = source_width - 1;
+	if (source_height > 0 && y >= source_height) y = source_height - 1;
+
+	unsigned char bytes [5];
+	bytes[0] = (unsigned char)(0x10 | (pressed ? 1 : 0));
+	bytes[1] = (unsigned char)((x >> 8) & 0xFF);
+	bytes[2] = (unsigned char)(x & 0xFF);
+	bytes[3] = (unsigned char)((y >> 8) & 0xFF);
+	bytes[4] = (unsigned char)(y & 0xFF);
+
+	fwrite(bytes, sizeof(unsigned char), 5, stderr);
+	fflush(stderr);
+}
+
 void sendKey(int key, bool pressed)
 {
 	unsigned char bytes [5];
@@ -596,10 +598,12 @@ void sendKey(int key, bool pressed)
 	
 	if(use_mouse)
 	{
-		bytes[1] = (char) (joymouseX >> 8 & 0xFF);
-		bytes[2] = (char) (joymouseX & 0xFF);
-		bytes[3] = (char) (joymouseY >> 8 & 0xFF);
-		bytes[4] = (char) (joymouseY & 0xFF);
+		int mx = (int)cursor_x;
+		int my = (int)cursor_y;
+		bytes[1] = (char) (mx >> 8 & 0xFF);
+		bytes[2] = (char) (mx & 0xFF);
+		bytes[3] = (char) (my >> 8 & 0xFF);
+		bytes[4] = (char) (my & 0xFF);
 	}
 	else
 	{
@@ -638,35 +642,44 @@ SDL_Rect getDestinationRect(int source_width,int source_height)
 {
 	double scale= std::min( (double) display_width/source_width, (double) display_height/source_height );
 	int w = source_width * scale, h = source_height * scale;
-	return { (display_width - w )/2, (display_height - h)/2, w, h };
+	g_dest = { (display_width - w )/2, (display_height - h)/2, w, h };
+	return g_dest;
 }
 
-bool updateFrame(size_t num_chars, unsigned char* buffer, FILE* input = stdin)
+int readExactTimeout(unsigned char* buffer, size_t count, int timeout_ms)
 {
-	int read_count = fread(buffer, sizeof(char), num_chars, input);
-	return read_count == num_chars;
+	int fd = fileno(stdin);
+	size_t bytes_read = 0;
+	while (bytes_read < count) {
+		fd_set fds;
+		FD_ZERO(&fds);
+		FD_SET(fd, &fds);
+		
+		struct timeval tv;
+		tv.tv_sec = timeout_ms / 1000;
+		tv.tv_usec = (timeout_ms % 1000) * 1000;
+		
+		int ret = select(fd + 1, &fds, NULL, NULL, &tv);
+		if (ret > 0) {
+			size_t chunk = fread(buffer + bytes_read, sizeof(char), count - bytes_read, stdin);
+			if (chunk == 0) {
+				return -1;
+			}
+			bytes_read += chunk;
+		} else if (ret == 0) {
+			if (bytes_read == 0) {
+				return 0;
+			}
+		} else {
+			return -1;
+		}
+	}
+	return 1;
 }
 
 int updateFrameTimeout(size_t num_chars, unsigned char* buffer, int timeout_ms)
 {
-	int fd = fileno(stdin);
-	fd_set fds;
-	FD_ZERO(&fds);
-	FD_SET(fd, &fds);
-	
-	struct timeval tv;
-	tv.tv_sec = timeout_ms / 1000;
-	tv.tv_usec = (timeout_ms % 1000) * 1000;
-	
-	int ret = select(fd + 1, &fds, NULL, NULL, &tv);
-	if (ret > 0) {
-		int read_count = fread(buffer, sizeof(char), num_chars, stdin);
-		if (read_count == num_chars) {
-			return 1;
-		}
-		return -1;
-	}
-	return 0;
+	return readExactTimeout(buffer, num_chars, timeout_ms);
 }
 
 // Menu State and UI Drawing
@@ -683,7 +696,24 @@ int c_sessionIndex = 0;
 int c_sessionCount = 1;
 std::vector<std::string> c_sessionNames;
 std::vector<float> c_sessionSpeeds;
+std::vector<std::string> c_sessionResolutions;
+std::vector<std::vector<int>> c_sessionPresetRotations;
 std::vector<SDL_Texture*> c_sessionTextures;
+
+const struct ResolutionPreset {
+    int w;
+    int h;
+    const char* label;
+} RESOLUTION_PRESETS[] = {
+    { 128, 128, "128x128" },
+    { 128, 160, "128x160" },
+    { 240, 320, "240x320" },
+    { 320, 240, "320x240" },
+    { 360, 640, "360x640" }
+};
+const int NUM_RESOLUTION_PRESETS = sizeof(RESOLUTION_PRESETS) / sizeof(RESOLUTION_PRESETS[0]);
+
+int c_resolutionIndex = 2; // Default 240x320
 
 int c_switcherIndex = 0;
 bool new_game_menu_active = false;
@@ -711,6 +741,7 @@ void read_freej2me_state() {
         char line3[1024];
         char line4[1024];
         char line5[1024];
+        char line6[1024];
         if (fgets(line1, sizeof(line1), fp)) {
             c_sessionIndex = atoi(line1);
             if (c_sessionIndex < 0) c_sessionIndex = 0;
@@ -764,6 +795,100 @@ void read_freej2me_state() {
                 c_speedMultiplier = c_sessionSpeeds[0];
             }
         }
+        if (fgets(line6, sizeof(line6), fp)) {
+            size_t len = strlen(line6);
+            while (len > 0 && (line6[len-1] == '\n' || line6[len-1] == '\r')) {
+                line6[len-1] = '\0';
+                len--;
+            }
+            c_sessionResolutions.clear();
+            std::string res_str = line6;
+            std::stringstream ss(res_str);
+            std::string res_item;
+            while (std::getline(ss, res_item, '|')) {
+                c_sessionResolutions.push_back(res_item);
+            }
+            int targetIdx = (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionResolutions.size()) ? c_sessionIndex : 0;
+            if (!c_sessionResolutions.empty()) {
+                std::string currentRes = c_sessionResolutions[targetIdx];
+                for (int r = 0; r < NUM_RESOLUTION_PRESETS; r++) {
+                    if (currentRes == RESOLUTION_PRESETS[r].label) {
+                        c_resolutionIndex = r;
+                        break;
+                    }
+                }
+            }
+        }
+        char line7[1024];
+        if (fgets(line7, sizeof(line7), fp)) {
+            size_t len = strlen(line7);
+            while (len > 0 && (line7[len-1] == '\n' || line7[len-1] == '\r')) {
+                line7[len-1] = '\0';
+                len--;
+            }
+            c_sessionPresetRotations.clear();
+            std::string all_rot_str = line7;
+            std::stringstream ss(all_rot_str);
+            std::string sess_rot_item;
+            while (std::getline(ss, sess_rot_item, '|')) {
+                std::vector<int> preset_rots;
+                std::stringstream ss2(sess_rot_item);
+                std::string rot_val;
+                while (std::getline(ss2, rot_val, ',')) {
+                    preset_rots.push_back(atoi(rot_val.c_str()));
+                }
+                while (preset_rots.size() < NUM_RESOLUTION_PRESETS) {
+                    preset_rots.push_back(0);
+                }
+                c_sessionPresetRotations.push_back(preset_rots);
+            }
+            int targetIdx = (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionPresetRotations.size()) ? c_sessionIndex : 0;
+            if (!c_sessionPresetRotations.empty() && targetIdx < (int)c_sessionPresetRotations.size()) {
+                if (c_resolutionIndex >= 0 && c_resolutionIndex < NUM_RESOLUTION_PRESETS) {
+                    c_rotation = c_sessionPresetRotations[targetIdx][c_resolutionIndex];
+                }
+            }
+        }
+        fclose(fp);
+    }
+}
+
+void write_freej2me_state() {
+    FILE* fp = fopen("freej2me_state.txt", "w");
+    if (fp) {
+        // Line 1: active session
+        fprintf(fp, "%d\n", c_sessionIndex);
+        // Line 2: session count
+        fprintf(fp, "%d\n", c_sessionCount);
+        // Line 3: session names
+        for (size_t i = 0; i < c_sessionNames.size(); i++) {
+            if (i > 0) fprintf(fp, "|");
+            fprintf(fp, "%s", c_sessionNames[i].c_str());
+        }
+        fprintf(fp, "\n");
+        // Line 4: rootPath
+        fprintf(fp, "%s\n", c_rootPath.c_str());
+        // Line 5: speeds
+        for (size_t i = 0; i < c_sessionSpeeds.size(); i++) {
+            if (i > 0) fprintf(fp, "|");
+            fprintf(fp, "%.1f", c_sessionSpeeds[i]);
+        }
+        fprintf(fp, "\n");
+        // Line 6: resolutions
+        for (size_t i = 0; i < c_sessionResolutions.size(); i++) {
+            if (i > 0) fprintf(fp, "|");
+            fprintf(fp, "%s", c_sessionResolutions[i].c_str());
+        }
+        fprintf(fp, "\n");
+        // Line 7: preset rotations
+        for (size_t i = 0; i < c_sessionPresetRotations.size(); i++) {
+            if (i > 0) fprintf(fp, "|");
+            for (size_t r = 0; r < c_sessionPresetRotations[i].size(); r++) {
+                if (r > 0) fprintf(fp, ",");
+                fprintf(fp, "%d", c_sessionPresetRotations[i][r]);
+            }
+        }
+        fprintf(fp, "\n");
         fclose(fp);
     }
 }
@@ -850,11 +975,15 @@ bool hotkey_triggered_menu = false;
 
 int orig_rotation = 0;
 float orig_speedMultiplier = 1.0f;
+int orig_resolutionIndex = 2;
 int orig_scaleQuality = 0;
 bool orig_showKey = false;
 int orig_showFpsPosition = 0;
 bool orig_runInBackground = false;
 int orig_sessionIndex = 0;
+std::vector<std::vector<int>> orig_sessionPresetRotations;
+std::vector<float> orig_sessionSpeeds;
+std::vector<std::string> orig_sessionResolutions;
 
 void open_menu() {
     hotkey_pressed = false;
@@ -867,11 +996,15 @@ void open_menu() {
 
     orig_rotation = c_rotation;
     orig_speedMultiplier = c_speedMultiplier;
+    orig_resolutionIndex = c_resolutionIndex;
     orig_scaleQuality = c_scaleQuality;
     orig_showKey = c_showKey;
     orig_showFpsPosition = c_showFpsPosition;
     orig_runInBackground = c_runInBackground;
     orig_sessionIndex = c_sessionIndex;
+    orig_sessionPresetRotations = c_sessionPresetRotations;
+    orig_sessionSpeeds = c_sessionSpeeds;
+    orig_sessionResolutions = c_sessionResolutions;
 
     c_switcherIndex = c_sessionIndex + 1;
     c_menuSelectedIndex = 0;
@@ -892,7 +1025,36 @@ void apply_and_close_menu() {
     free_session_icons();
     free_new_game_textures();
     
-    if (c_rotation != orig_rotation) {
+    if (c_switcherIndex > 0) {
+        c_sessionIndex = c_switcherIndex - 1;
+    }
+    int targetSess = c_sessionIndex;
+
+    // Revert unselected resolutions/sessions to original saved values
+    c_sessionPresetRotations = orig_sessionPresetRotations;
+    c_sessionSpeeds = orig_sessionSpeeds;
+    c_sessionResolutions = orig_sessionResolutions;
+
+    // Commit only the active resolution and active settings
+    if (targetSess >= 0 && targetSess < (int)c_sessionPresetRotations.size()) {
+        if (c_resolutionIndex >= 0 && c_resolutionIndex < NUM_RESOLUTION_PRESETS) {
+            c_sessionPresetRotations[targetSess][c_resolutionIndex] = c_rotation;
+        }
+    }
+    if (targetSess >= 0 && targetSess < (int)c_sessionResolutions.size()) {
+        c_sessionResolutions[targetSess] = RESOLUTION_PRESETS[c_resolutionIndex].label;
+    }
+    if (targetSess >= 0 && targetSess < (int)c_sessionSpeeds.size()) {
+        c_sessionSpeeds[targetSess] = c_speedMultiplier;
+    }
+
+    if (c_sessionIndex != orig_sessionIndex) {
+        sendCommandToJava(0x08, c_sessionIndex);
+    }
+    if (c_resolutionIndex != orig_resolutionIndex) {
+        sendCommandToJava(0x10, c_resolutionIndex);
+    }
+    if (c_rotation != orig_rotation || c_resolutionIndex != orig_resolutionIndex) {
         rotate = c_rotation;
         sendCommandToJava(0x03, c_rotation);
     }
@@ -912,13 +1074,8 @@ void apply_and_close_menu() {
     if (c_runInBackground != orig_runInBackground) {
         sendCommandToJava(0x07, c_runInBackground ? 1 : 0);
     }
-    if (c_switcherIndex > 0) {
-        c_sessionIndex = c_switcherIndex - 1;
-    }
-    if (c_sessionIndex != orig_sessionIndex) {
-        sendCommandToJava(0x08, c_sessionIndex);
-    }
 
+    write_freej2me_state();
     sendCommandToJava(0x02, 0);
 }
 
@@ -933,15 +1090,19 @@ void cancel_and_close_menu() {
     free_session_icons();
     free_new_game_textures();
     
+    c_sessionPresetRotations = orig_sessionPresetRotations;
+    c_sessionSpeeds = orig_sessionSpeeds;
+    c_sessionResolutions = orig_sessionResolutions;
     c_rotation = orig_rotation;
     c_speedMultiplier = orig_speedMultiplier;
+    c_resolutionIndex = orig_resolutionIndex;
     c_scaleQuality = orig_scaleQuality;
     c_showKey = orig_showKey;
     c_showFpsPosition = orig_showFpsPosition;
     c_runInBackground = orig_runInBackground;
     c_sessionIndex = orig_sessionIndex;
 
-    rotate = c_rotation;
+    rotate = orig_rotation;
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
     
     sendCommandToJava(0x02, 0);
@@ -980,12 +1141,25 @@ void handle_menu_change(bool right) {
                     c_speedMultiplier = c_sessionSpeeds[targetIdx];
                     orig_speedMultiplier = c_speedMultiplier;
                 }
+                if (targetIdx >= 0 && targetIdx < (int)c_sessionResolutions.size()) {
+                    std::string res = c_sessionResolutions[targetIdx];
+                    for (int r = 0; r < NUM_RESOLUTION_PRESETS; r++) {
+                        if (res == RESOLUTION_PRESETS[r].label) {
+                            c_resolutionIndex = r;
+                            orig_resolutionIndex = r;
+                            break;
+                        }
+                    }
+                }
+                if (targetIdx >= 0 && targetIdx < (int)c_sessionPresetRotations.size()) {
+                    if (c_resolutionIndex >= 0 && c_resolutionIndex < NUM_RESOLUTION_PRESETS) {
+                        c_rotation = c_sessionPresetRotations[targetIdx][c_resolutionIndex];
+                        orig_rotation = c_rotation;
+                    }
+                }
             }
             break;
-        case 1:
-            c_rotation = (c_rotation + dir + 4) % 4;
-            break;
-        case 2: {
+        case 1: { // Tốc độ game
             int idx = get_closest_speed_step_index(c_speedMultiplier);
             idx += dir;
             if (idx < 0) idx = 0;
@@ -997,16 +1171,39 @@ void handle_menu_change(bool right) {
             }
             break;
         }
-        case 3:
+        case 2: { // Độ phân giải
+            c_resolutionIndex = (c_resolutionIndex + dir + NUM_RESOLUTION_PRESETS) % NUM_RESOLUTION_PRESETS;
+            int currentTarget = (c_switcherIndex > 0) ? (c_switcherIndex - 1) : c_sessionIndex;
+            if (currentTarget >= 0 && currentTarget < (int)c_sessionResolutions.size()) {
+                c_sessionResolutions[currentTarget] = RESOLUTION_PRESETS[c_resolutionIndex].label;
+            }
+            if (currentTarget >= 0 && currentTarget < (int)c_sessionPresetRotations.size()) {
+                if (c_resolutionIndex >= 0 && c_resolutionIndex < NUM_RESOLUTION_PRESETS) {
+                    c_rotation = c_sessionPresetRotations[currentTarget][c_resolutionIndex];
+                }
+            }
+            break;
+        }
+        case 3: { // Xoay màn hình (ngay dưới Độ phân giải)
+            c_rotation = (c_rotation + dir + 4) % 4;
+            int currentTarget = (c_switcherIndex > 0) ? (c_switcherIndex - 1) : c_sessionIndex;
+            if (currentTarget >= 0 && currentTarget < (int)c_sessionPresetRotations.size()) {
+                if (c_resolutionIndex >= 0 && c_resolutionIndex < NUM_RESOLUTION_PRESETS) {
+                    c_sessionPresetRotations[currentTarget][c_resolutionIndex] = c_rotation;
+                }
+            }
+            break;
+        }
+        case 4:
             c_scaleQuality = 1 - c_scaleQuality;
             break;
-        case 4:
+        case 5:
             c_showKey = !c_showKey;
             break;
-        case 5:
+        case 6:
             c_showFpsPosition = (c_showFpsPosition + dir + 5) % 5;
             break;
-        case 6:
+        case 7:
             c_runInBackground = !c_runInBackground;
             break;
     }
@@ -1466,6 +1663,7 @@ void draw_menu_ui(SDL_Renderer* renderer) {
         sprintf(speed_buf, "x%.1f", c_speedMultiplier);
     }
     std::string speed_str = speed_buf;
+    std::string resolution_str = RESOLUTION_PRESETS[c_resolutionIndex].label;
     std::string quality_str = (c_scaleQuality == 1) ? "Bật" : "Tắt";
     std::string showkey_str = c_showKey ? "Bật" : "Tắt";
     std::string showfps_str = (c_showFpsPosition > 0) ? ("Vị trí " + std::to_string(c_showFpsPosition)) : "Tắt";
@@ -1478,8 +1676,9 @@ void draw_menu_ui(SDL_Renderer* renderer) {
 
     MenuItem items[] = {
         { "", "" },
-        { "Xoay màn hình", rotation_str },
         { "Tốc độ game", speed_str },
+        { "Độ phân giải", resolution_str },
+        { "Xoay màn hình", rotation_str },
         { "Mượt hình ảnh", quality_str },
         { "Hiển thị mã phím", showkey_str },
         { "Hiển thị FPS", showfps_str },
@@ -1487,12 +1686,12 @@ void draw_menu_ui(SDL_Renderer* renderer) {
         { "Thiết lập bàn phím", "[Nhấn Start]" }
     };
 
-    int start_y = 180;
-    int row_height = 30;
-    for (int i = 1; i < 8; i++) {
+    int start_y = 175;
+    int row_height = 27;
+    for (int i = 1; i <= 8; i++) {
         int y = start_y + (i - 1) * row_height;
         if (i == c_menuSelectedIndex) {
-            SDL_Rect select_rect = { 40, y - 5, 560, row_height };
+            SDL_Rect select_rect = { 40, y - 4, 560, row_height };
             SDL_SetRenderDrawColor(renderer, 55, 80, 120, 255);
             SDL_RenderFillRect(renderer, &select_rect);
             SDL_SetRenderDrawColor(renderer, 0, 220, 255, 255);
@@ -1659,6 +1858,92 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
     draw_move_game_dialog(renderer);
 }
 
+void draw_fps_crosshair(SDL_Renderer* renderer, const SDL_Rect* dest)
+{
+	if (!crosshair_visible || !dest || dest->w <= 0 || dest->h <= 0 || source_width <= 0 || source_height <= 0) {
+		return;
+	}
+
+	int screen_cx = dest->x + (int)((cursor_x + 0.5f) * dest->w / source_width);
+	int screen_cy = dest->y + (int)((cursor_y + 0.5f) * dest->h / source_height);
+
+	int gap = 4;
+	int len = 7;
+
+	// Drop shadow / outline (Black)
+	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 220);
+
+	SDL_Rect h_bar_left_bg = { screen_cx - gap - len - 1, screen_cy - 1, len + 2, 3 };
+	SDL_Rect h_bar_right_bg = { screen_cx + gap - 1, screen_cy - 1, len + 2, 3 };
+	SDL_RenderFillRect(renderer, &h_bar_left_bg);
+	SDL_RenderFillRect(renderer, &h_bar_right_bg);
+
+	SDL_Rect v_bar_top_bg = { screen_cx - 1, screen_cy - gap - len - 1, 3, len + 2 };
+	SDL_Rect v_bar_bottom_bg = { screen_cx - 1, screen_cy + gap - 1, 3, len + 2 };
+	SDL_RenderFillRect(renderer, &v_bar_top_bg);
+	SDL_RenderFillRect(renderer, &v_bar_bottom_bg);
+
+	SDL_Rect dot_bg = { screen_cx - 1, screen_cy - 1, 3, 3 };
+	SDL_RenderFillRect(renderer, &dot_bg);
+
+	// Inner crosshair (Green when pressed/clicking, Red when idle)
+	if (touch_pressed) {
+		SDL_SetRenderDrawColor(renderer, 50, 255, 50, 255);
+	} else {
+		SDL_SetRenderDrawColor(renderer, 255, 50, 50, 255);
+	}
+
+	SDL_Rect h_bar_left = { screen_cx - gap - len, screen_cy, len, 1 };
+	SDL_Rect h_bar_right = { screen_cx + gap, screen_cy, len, 1 };
+	SDL_RenderFillRect(renderer, &h_bar_left);
+	SDL_RenderFillRect(renderer, &h_bar_right);
+
+	SDL_Rect v_bar_top = { screen_cx, screen_cy - gap - len, 1, len };
+	SDL_Rect v_bar_bottom = { screen_cx, screen_cy + gap, 1, len };
+	SDL_RenderFillRect(renderer, &v_bar_top);
+	SDL_RenderFillRect(renderer, &v_bar_bottom);
+
+	SDL_RenderDrawPoint(renderer, screen_cx, screen_cy);
+}
+
+void update_crosshair()
+{
+	float deadzone = 4000.0f;
+	float rx = 0.0f;
+	float ry = 0.0f;
+
+	if (fabs(rjoy_axis_x) > deadzone) {
+		float sign = (rjoy_axis_x > 0) ? 1.0f : -1.0f;
+		rx = sign * (fabs(rjoy_axis_x) - deadzone) / (32767.0f - deadzone);
+	}
+	if (fabs(rjoy_axis_y) > deadzone) {
+		float sign = (rjoy_axis_y > 0) ? 1.0f : -1.0f;
+		ry = sign * (fabs(rjoy_axis_y) - deadzone) / (32767.0f - deadzone);
+	}
+
+	if (rx != 0.0f || ry != 0.0f) {
+		crosshair_visible = true;
+		last_crosshair_activity_time = SDL_GetTicks();
+
+		float speed = 6.0f;
+		cursor_x += rx * speed;
+		cursor_y += ry * speed;
+
+		if (cursor_x < 0.0f) cursor_x = 0.0f;
+		if (cursor_y < 0.0f) cursor_y = 0.0f;
+		if (source_width > 0 && cursor_x >= (float)source_width) cursor_x = (float)(source_width - 1);
+		if (source_height > 0 && cursor_y >= (float)source_height) cursor_y = (float)(source_height - 1);
+
+		if (touch_pressed) {
+			sendTouchEvent((int)cursor_x, (int)cursor_y, true);
+		}
+	} else {
+		if (crosshair_visible && !touch_pressed && (SDL_GetTicks() - last_crosshair_activity_time > 5000)) {
+			crosshair_visible = false;
+		}
+	}
+}
+
 void drawFrame(unsigned char *frame, SDL_Texture *mTexture,size_t pitch, SDL_Rect *dest, int interFrame = 16)
 {
 	last_time = SDL_GetTicks();
@@ -1676,6 +1961,8 @@ void drawFrame(unsigned char *frame, SDL_Texture *mTexture,size_t pitch, SDL_Rec
 		if (vh <= 0) vh = 480;
 		draw_keyboard(mRenderer, vx, vy, vw, vh);
 	}
+
+	draw_fps_crosshair(mRenderer, dest);
 
 	SDL_RenderPresent(mRenderer);
 }
@@ -1697,6 +1984,9 @@ void init(int scale_quality = 0)
 		exit(0);
 	}
 
+	cursor_x = source_width / 2.0f;
+	cursor_y = source_height / 2.0f;
+
 	if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK) < 0) 
 	{
 		std::string err = std::string("SDL initialization failed: ") + SDL_GetError();
@@ -1705,44 +1995,43 @@ void init(int scale_quality = 0)
 		exit(0);
 	}
 	
-	if (SDL_NumJoysticks() >= 1)
+	if(SDL_NumJoysticks() > 0)
 	{
-		SDL_JoystickEventState(SDL_ENABLE);
 		g_joystick = SDL_JoystickOpen(0);
+		if(g_joystick)
+		{
+			std::cout << "Opened Joystick: " << SDL_JoystickName(g_joystick) << std::endl;
+		}
 	}
+	initButtonStates();
 
-	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, scale_quality == 1 ? "best" : "0");
+	display_width = g_config.screen_width;
+	display_height = g_config.screen_height;
+	rotate = g_config.default_rotation;
 
-	int window_flag = SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN;
-	int window_x = SDL_WINDOWPOS_UNDEFINED, window_y = SDL_WINDOWPOS_UNDEFINED;
-
-	try{
-		mWindow = SDL_CreateWindow(NULL, window_x, window_y, display_width, display_height, window_flag);
-	}
-	catch(std::exception& e)
+	mWindow = SDL_CreateWindow("FreeJ2ME", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, display_width, display_height, SDL_WINDOW_SHOWN);
+	if (mWindow == NULL)
 	{
-		std::string err = std::string("SDL_CreateWindow exception: ") + e.what();
-		std::cout << err << std::endl;
-		log_sdl_crash("SDL_CreateWindow Exception", err.c_str());
-		exit(-1);
-	}
-	
-	if(mWindow == NULL) {
 		std::string err = std::string("Could not create window: ") + SDL_GetError();
 		std::cout << err << std::endl;
 		log_sdl_crash("SDL_CreateWindow Failed", err.c_str());
-		exit(-1);
+		exit(0);
 	}
-
-	Uint32 render_flag = SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC;
-	mRenderer = SDL_CreateRenderer(mWindow, -1, render_flag);
-	if(mRenderer == NULL) {
+	
+	mRenderer = SDL_CreateRenderer(mWindow, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+	if (mRenderer == NULL)
+	{
 		std::string err = std::string("Could not create renderer: ") + SDL_GetError();
 		std::cout << err << std::endl;
 		log_sdl_crash("SDL_CreateRenderer Failed", err.c_str());
-		exit(-1);
+		exit(0);
 	}
-	
+
+	if (scale_quality == 1) {
+		SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+	} else {
+		SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+	}
     SDL_RenderSetLogicalSize(mRenderer, display_width, display_height);
     SDL_SetRenderDrawColor(mRenderer, 0, 0, 0, 255);
 	
@@ -1752,15 +2041,14 @@ void init(int scale_quality = 0)
 
 void startStreaming()
 {
-	size_t pitch;
-	SDL_Rect dest;
-	
-	dest= getDestinationRect(source_width,source_height);
-	pitch= source_width * sizeof(char) * BYTES;
+	size_t pitch = source_width * sizeof(char) * BYTES;
+	SDL_Rect dest = getDestinationRect(source_width, source_height);
 	mTexture = SDL_CreateTexture(mRenderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, source_width, source_height);
 	
 	size_t num_chars = source_width * source_height * BYTES;
 	unsigned char* frame = new unsigned char[num_chars];
+	unsigned char header[8];
+	bool menu_was_active = false;
 	
 	while (capturing)
 	{
@@ -1781,9 +2069,7 @@ void startStreaming()
 			request_cancel_menu = false;
 		}
 		if (request_back_to_main_menu) {
-			free_new_game_textures();
 			new_game_menu_active = false;
-			move_game_dialog_active = false;
 			request_back_to_main_menu = false;
 		}
 
@@ -1807,51 +2093,72 @@ void startStreaming()
 			}
 			SDL_RenderPresent(mRenderer);
 			SDL_Delay(16);
+			menu_was_active = true;
 			continue;
 		}
 
-		int frame_state = updateFrameTimeout(num_chars, frame, 16);
-		if (frame_state == 0) {
-			if (vk_active) {
+		if (menu_was_active) {
+			menu_was_active = false;
+			if (frame != nullptr && mTexture != nullptr) {
+				drawFrame(frame, mTexture, pitch, &dest);
+			}
+		}
+
+		update_crosshair();
+
+		int header_state = readExactTimeout(header, 8, 16);
+		if (header_state == 0) {
+			if (vk_active && frame != nullptr) {
 				drawFrame(frame, mTexture, pitch, &dest);
 			}
 			continue;
 		}
+		if (header_state == -1) {
+			if (!sendQuitEvent()) {
+				break;
+			}
+		}
+
+		if (header[0] == 0x55 && header[1] == (unsigned char)0xAA) {
+			int new_w = (header[2] << 8) | header[3];
+			int new_h = (header[4] << 8) | header[5];
+			int new_rot = header[6];
+
+			if (new_w > 0 && new_h > 0 && (new_w != source_width || new_h != source_height || new_rot != rotate)) {
+				source_width = new_w;
+				source_height = new_h;
+				rotate = new_rot;
+				if (!menu_active) {
+					c_rotation = new_rot;
+				}
+
+				cursor_x = source_width / 2.0f;
+				cursor_y = source_height / 2.0f;
+
+				if (mTexture) {
+					SDL_DestroyTexture(mTexture);
+				}
+				mTexture = SDL_CreateTexture(mRenderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, source_width, source_height);
+				pitch = source_width * sizeof(char) * BYTES;
+				dest = getDestinationRect(source_width, source_height);
+
+				delete[] frame;
+				num_chars = source_width * source_height * BYTES;
+				frame = new unsigned char[num_chars];
+				SDL_RenderClear(mRenderer);
+			}
+		}
+
+		int frame_state = readExactTimeout(frame, num_chars, 50);
 		if (frame_state == -1) {
 			if (!sendQuitEvent()) {
 				break;
 			}
 		}
-		
-		if(use_mouse)
-		{
-			int t=0;
-			for(int i=0; i<22; i++)
-			{
-				for (int j=0; j<17; j++)
-				{
-					if((joymouseX+j>=source_width) || (joymouseY+i>=source_height))
-					{
-						continue;
-					}
-					t = ((joymouseY + i)*source_width+(joymouseX + j))*BYTES;
-					
-					switch (joymouseImage[(i*17)+j])
-					{
-						case 1: 
-							frame[t] = 0x00; 
-							frame[t+1] = 0x00;
-							break;
-						case 2: 
-							frame[t] = 0xFF; 
-							frame[t+1] = 0xFF; 
-							break;
-					}
-				}
-			}
+		if (frame_state == 1) {
+			update_crosshair();
+			drawFrame(frame, mTexture, pitch, &dest);
 		}
-		
-		drawFrame(frame, mTexture,pitch, &dest);
 	}
 
 	if(g_joystick)
@@ -1866,24 +2173,29 @@ void startStreaming()
 
 void updateMouse(int direct)
 {
+	crosshair_visible = true;
+	last_crosshair_activity_time = SDL_GetTicks();
 	switch(direct)
 	{
 		case SDLK_UP:
-			if(joymouseY<6) joymouseY=0;
-			else joymouseY-=6;
+			cursor_y -= 6.0f;
+			if (cursor_y < 0.0f) cursor_y = 0.0f;
 			break;
 		case SDLK_DOWN:
-			if(joymouseY+6>=source_height-11) joymouseY=source_height-11;
-			else joymouseY+=6;
+			cursor_y += 6.0f;
+			if (source_height > 0 && cursor_y >= (float)source_height) cursor_y = (float)(source_height - 1);
 			break;
 		case SDLK_LEFT:
-			if(joymouseX<6) joymouseX=0;
-			else joymouseX-=6;
+			cursor_x -= 6.0f;
+			if (cursor_x < 0.0f) cursor_x = 0.0f;
 			break;
 		case SDLK_RIGHT:
-			if(joymouseX+6>=source_width-8) joymouseX=source_width-8;
-			else joymouseX+=6;
+			cursor_x += 6.0f;
+			if (source_width > 0 && cursor_x >= (float)source_width) cursor_x = (float)(source_width - 1);
 			break;
+	}
+	if (touch_pressed) {
+		sendTouchEvent((int)cursor_x, (int)cursor_y, true);
 	}
 }
 
@@ -2146,15 +2458,15 @@ void *startCapturing(void *args)
 								}
 							} else {
 								if (key == M_UP) {
-									c_menuSelectedIndex = (c_menuSelectedIndex - 1 + 8) % 8;
+									c_menuSelectedIndex = (c_menuSelectedIndex - 1 + 9) % 9;
 								} else if (key == M_DOWN) {
-									c_menuSelectedIndex = (c_menuSelectedIndex + 1) % 8;
+									c_menuSelectedIndex = (c_menuSelectedIndex + 1) % 9;
 								} else if (key == M_LEFT) {
 									handle_menu_change(false);
 								} else if (key == M_RIGHT) {
 									handle_menu_change(true);
 								} else if (key == M_start) {
-									if (c_menuSelectedIndex == 7) {
+									if (c_menuSelectedIndex == 8) {
 										request_apply_menu = true;
 										sendCommandToJava(0x0A, 0);
 									} else {
@@ -2167,7 +2479,7 @@ void *startCapturing(void *args)
 										} else {
 											request_apply_menu = true;
 										}
-									} else if (c_menuSelectedIndex == 7) {
+									} else if (c_menuSelectedIndex == 8) {
 										request_apply_menu = true;
 										sendCommandToJava(0x0A, 0);
 									}
@@ -2327,6 +2639,18 @@ void *startCapturing(void *args)
 					else if(key==M_VolP && M_VolP >= 0) key=SDLK_u;
 					else if(key==M_VolS && M_VolS >= 0) key=SDLK_d;
 					
+					if (key == M_R3 && M_R3 >= 0)
+					{
+						bool pressed = (event.type == SDL_JOYBUTTONDOWN);
+						touch_pressed = pressed;
+						if (pressed) {
+							crosshair_visible = true;
+						}
+						last_crosshair_activity_time = SDL_GetTicks();
+						sendTouchEvent((int)cursor_x, (int)cursor_y, pressed);
+						break;
+					}
+
 					if(event.type == SDL_JOYBUTTONDOWN && event.jbutton.button == M_select && M_select >= 0){mod=1;}
 					else if(event.type == SDL_JOYBUTTONUP && event.jbutton.button == M_select && M_select >= 0){mod=0;}
 					
@@ -2380,34 +2704,18 @@ void *startCapturing(void *args)
 					}
 					else if (event.jaxis.axis == 2)
 					{
-						if (event.jaxis.value < -AXIS_THRESHOLD)
-						{
-							if (!state_rjoy_left) { state_rjoy_left = true; sendKey(VKEY_RJOY_LEFT, true); }
-						}
-						else if (event.jaxis.value > AXIS_THRESHOLD)
-						{
-							if (!state_rjoy_right) { state_rjoy_right = true; sendKey(VKEY_RJOY_RIGHT, true); }
-						}
-						else
-						{
-							if (state_rjoy_left) { state_rjoy_left = false; sendKey(VKEY_RJOY_LEFT, false); }
-							if (state_rjoy_right) { state_rjoy_right = false; sendKey(VKEY_RJOY_RIGHT, false); }
+						rjoy_axis_x = (float)event.jaxis.value;
+						if (abs(event.jaxis.value) > 4000) {
+							crosshair_visible = true;
+							last_crosshair_activity_time = SDL_GetTicks();
 						}
 					}
 					else if (event.jaxis.axis == 3)
 					{
-						if (event.jaxis.value < -AXIS_THRESHOLD)
-						{
-							if (!state_rjoy_up) { state_rjoy_up = true; sendKey(VKEY_RJOY_UP, true); }
-						}
-						else if (event.jaxis.value > AXIS_THRESHOLD)
-						{
-							if (!state_rjoy_down) { state_rjoy_down = true; sendKey(VKEY_RJOY_DOWN, true); }
-						}
-						else
-						{
-							if (state_rjoy_up) { state_rjoy_up = false; sendKey(VKEY_RJOY_UP, false); }
-							if (state_rjoy_down) { state_rjoy_down = false; sendKey(VKEY_RJOY_DOWN, false); }
+						rjoy_axis_y = (float)event.jaxis.value;
+						if (abs(event.jaxis.value) > 4000) {
+							crosshair_visible = true;
+							last_crosshair_activity_time = SDL_GetTicks();
 						}
 					}
 				}
@@ -2542,6 +2850,45 @@ void *startCapturing(void *args)
 					}
 				}
 				break;
+
+				case SDL_MOUSEMOTION:
+				{
+					if (g_dest.w > 0 && g_dest.h > 0 && source_width > 0 && source_height > 0) {
+						if (event.motion.x >= g_dest.x && event.motion.x < g_dest.x + g_dest.w &&
+							event.motion.y >= g_dest.y && event.motion.y < g_dest.y + g_dest.h) {
+							cursor_x = (float)(event.motion.x - g_dest.x) * (float)source_width / (float)g_dest.w;
+							cursor_y = (float)(event.motion.y - g_dest.y) * (float)source_height / (float)g_dest.h;
+							crosshair_visible = true;
+							last_crosshair_activity_time = SDL_GetTicks();
+							if (touch_pressed) {
+								sendTouchEvent((int)cursor_x, (int)cursor_y, true);
+							}
+						}
+					}
+					break;
+				}
+
+				case SDL_MOUSEBUTTONDOWN:
+				case SDL_MOUSEBUTTONUP:
+				{
+					if (event.button.button == SDL_BUTTON_LEFT) {
+						if (g_dest.w > 0 && g_dest.h > 0 && source_width > 0 && source_height > 0) {
+							if (event.button.x >= g_dest.x && event.button.x < g_dest.x + g_dest.w &&
+								event.button.y >= g_dest.y && event.button.y < g_dest.y + g_dest.h) {
+								cursor_x = (float)(event.button.x - g_dest.x) * (float)source_width / (float)g_dest.w;
+								cursor_y = (float)(event.button.y - g_dest.y) * (float)source_height / (float)g_dest.h;
+							}
+						}
+						bool pressed = (event.type == SDL_MOUSEBUTTONDOWN);
+						touch_pressed = pressed;
+						if (pressed) {
+							crosshair_visible = true;
+						}
+						last_crosshair_activity_time = SDL_GetTicks();
+						sendTouchEvent((int)cursor_x, (int)cursor_y, pressed);
+					}
+					break;
+				}
 			}
 			fflush(stderr);
 		}

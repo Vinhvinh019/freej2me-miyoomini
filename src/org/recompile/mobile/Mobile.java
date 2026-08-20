@@ -55,6 +55,7 @@ public class Mobile {
 	public static boolean sound = true;
 	public static boolean runInBackground = false;
 	public static boolean systemMenuOpen = false;
+	public static volatile boolean isRestartingSession = false;
 	public static final InheritableThreadLocal<MobilePlatform> threadPlatform = new InheritableThreadLocal<>();
 	public static final InheritableThreadLocal<Display> threadDisplay = new InheritableThreadLocal<>();
 
@@ -384,9 +385,45 @@ public class Mobile {
 				sbSpeeds.append(sp);
 			}
 			pw.println(sbSpeeds.toString());
+
+			// Line 6: Resolutions of all sessions
+			StringBuilder sbRes = new StringBuilder();
+			for (int i = 0; i < sessions.size(); i++) {
+				if (i > 0)
+					sbRes.append("|");
+				int w = 240, h = 320;
+				if (sessions.get(i).platform != null) {
+					w = sessions.get(i).platform.lcdWidth;
+					h = sessions.get(i).platform.lcdHeight;
+				}
+				sbRes.append(w).append("x").append(h);
+			}
+			pw.println(sbRes.toString());
+
+			// Line 7: Preset Rotations of all sessions (rot0_0,rot0_1,...|rot1_0,rot1_1,...)
+			StringBuilder sbRot = new StringBuilder();
+			for (int i = 0; i < sessions.size(); i++) {
+				if (i > 0)
+					sbRot.append("|");
+				for (int r = 0; r < org.recompile.freej2me.Anbu.RESOLUTION_PRESETS.length; r++) {
+					if (r > 0)
+						sbRot.append(",");
+					int pw_preset = org.recompile.freej2me.Anbu.RESOLUTION_PRESETS[r][0];
+					int ph_preset = org.recompile.freej2me.Anbu.RESOLUTION_PRESETS[r][1];
+					int rot = 0;
+					if (sessions.get(i).platform != null && sessions.get(i).platform.config != null) {
+						try {
+							rot = Integer.parseInt(sessions.get(i).platform.config.settings.getOrDefault("rotation_" + pw_preset + "x" + ph_preset, "0"));
+						} catch (Throwable ignored) {}
+					}
+					sbRot.append(rot);
+				}
+			}
+			pw.println(sbRot.toString());
 			pw.close();
 			System.out.println("[SessionManager] Saved state to freej2me_state.txt. Active=" + activeSessionIndex
-					+ ", Count=" + sessions.size() + ", Speeds=" + sbSpeeds.toString());
+					+ ", Count=" + sessions.size() + ", Speeds=" + sbSpeeds.toString() + ", Res=" + sbRes.toString()
+					+ ", Rot=" + sbRot.toString());
 		} catch (Exception e) {
 			e.printStackTrace();
 		}
@@ -407,6 +444,18 @@ public class Mobile {
 				appName = last.substring(0, last.length() - 4);
 			} else {
 				appName = last;
+			}
+		}
+
+		// First check if platform instance is already one of the sessions
+		for (int i = 0; i < sessions.size(); i++) {
+			if (sessions.get(i).platform == platform) {
+				sessions.set(i, new GameSession(sessions.get(i).jarPath, appName.isEmpty() ? sessions.get(i).appName : appName, platform, display, platform.loader,
+						javax.microedition.midlet.MIDlet.properties));
+				activeSessionIndex = i;
+				System.out.println("[SessionManager] Updated session by platform at index " + i + " for JAR: " + appName);
+				saveStateFile();
+				return;
 			}
 		}
 
@@ -518,6 +567,75 @@ public class Mobile {
 			org.recompile.freej2me.Anbu.instance.onSessionSwitched();
 		} else {
 			saveStateFile();
+		}
+	}
+
+	public static synchronized void restartSession(int index) {
+		if (index < 0 || index >= sessions.size())
+			return;
+
+		isRestartingSession = true;
+		try {
+			GameSession oldSession = sessions.get(index);
+			String jarPath = oldSession.jarPath;
+			if (jarPath == null || jarPath.isEmpty()) {
+				if (oldSession.platform != null && oldSession.platform.originalJarUrl != null) {
+					jarPath = oldSession.platform.originalJarUrl;
+				}
+			}
+
+			System.out.println("[SessionManager] Restarting session " + index + ": " + oldSession.appName + " (" + jarPath + ")");
+
+			// 1. Clean up old platform and resources
+			if (oldSession.platform != null) {
+				oldSession.platform.clearKeyStates();
+				oldSession.platform.pauseAudio();
+				if (oldSession.platform.loader != null) {
+					try {
+						oldSession.platform.loader.destroy();
+					} catch (Throwable t) {
+						t.printStackTrace();
+					}
+				}
+				oldSession.platform.destroyAllResources();
+			}
+
+			// 2. Create new MobilePlatform
+			int defaultW = 240, defaultH = 320;
+			MobilePlatform newPlatform = new MobilePlatform(defaultW, defaultH);
+			newPlatform.dataPath = oldSession.platform != null ? oldSession.platform.dataPath : "./";
+			newPlatform.setPainter(platform != null ? platform.painter : (oldSession.platform != null ? oldSession.platform.painter : null));
+
+			// Set as active platform and session placeholder
+			activeSessionIndex = index;
+			Mobile.setPlatform(newPlatform);
+			sessions.set(index, new GameSession(jarPath, oldSession.appName, newPlatform, null, null,
+					javax.microedition.midlet.MIDlet.properties));
+
+			// 3. Load and run JAR
+			if (newPlatform.loadJar(jarPath)) {
+				sessions.set(index, new GameSession(jarPath, oldSession.appName, newPlatform, display, newPlatform.loader,
+						javax.microedition.midlet.MIDlet.properties));
+
+				if (!newPlatform.runJar()) {
+					System.err.println("[SessionManager] Failed to run restarted JAR: " + jarPath);
+					CrashLogger.log("SessionManager restartSession", "Failed to run JAR: " + jarPath);
+					org.recompile.freej2me.Anbu.OverlayText.show("Restart failed!");
+				} else {
+					System.out.println("[SessionManager] Successfully restarted session: " + oldSession.appName);
+					if (org.recompile.freej2me.Anbu.instance != null) {
+						org.recompile.freej2me.Anbu.instance.onSessionSwitched();
+					}
+					org.recompile.freej2me.Anbu.OverlayText.show("Restarted");
+				}
+			} else {
+				System.err.println("[SessionManager] Failed to load restarted JAR: " + jarPath);
+				CrashLogger.log("SessionManager restartSession", "Failed to load JAR: " + jarPath);
+				org.recompile.freej2me.Anbu.OverlayText.show("Restart failed!");
+			}
+			saveStateFile();
+		} finally {
+			isRestartingSession = false;
 		}
 	}
 

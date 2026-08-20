@@ -14,6 +14,7 @@ int main(int argc, char* argv[]) {
         .btn_l1 = 7, .btn_r1 = 8, .btn_l2 = 13, .btn_r2 = 14,
         .btn_vol_up = 2, .btn_vol_down = 1,
         .btn_menu = -1, .btn_quit1 = -1, .btn_quit2 = 0x10,
+        .btn_l3 = 12, .btn_r3 = 15,
         .key_left = 5, .key_right = 3, .key_ok = 6, .key_star = 9, .key_pound = 10,
         .key_1 = 7, .key_3 = 8, .key_7 = 13, .key_9 = 14, .key_0 = 4
     };

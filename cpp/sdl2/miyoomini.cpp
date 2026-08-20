@@ -14,6 +14,7 @@ int main(int argc, char* argv[]) {
         .btn_l1 = SDLK_e, .btn_r1 = SDLK_t, .btn_l2 = SDLK_TAB, .btn_r2 = SDLK_BACKSPACE,
         .btn_vol_up = -1, .btn_vol_down = -1,
         .btn_menu = -1, .btn_quit1 = SDLK_ESCAPE, .btn_quit2 = SDLK_HOME,
+        .btn_l3 = -1, .btn_r3 = -1,
         .key_left = SDLK_LALT, .key_right = SDLK_SPACE, .key_ok = SDLK_LSHIFT, .key_star = SDLK_RCTRL, .key_pound = SDLK_RETURN,
         .key_1 = SDLK_e, .key_3 = SDLK_t, .key_7 = SDLK_TAB, .key_9 = SDLK_BACKSPACE, .key_0 = SDLK_LCTRL
     };

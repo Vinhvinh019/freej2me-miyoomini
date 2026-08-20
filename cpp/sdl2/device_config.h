@@ -31,6 +31,8 @@ struct KeyMap {
     int btn_menu;
     int btn_quit1;
     int btn_quit2;
+    int btn_l3;
+    int btn_r3;
 
     // Optional override for Nokia J2ME keypad mappings if custom
     int key_left;  // Default: btn_y

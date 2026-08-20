@@ -136,7 +136,7 @@ public abstract class Displayable {
 	public void notifySetCurrent() {
 	}
 
-	protected void render() {
+	public void render() {
 		if (listCommands == true) {
 			renderCommands();
 		} else {
