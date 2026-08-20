@@ -3,3 +3,8 @@ build/
 /rms
 /config
 /test
+*.so
+*.o
+freej2me_state.txt
+sdl_interface
+crash.log

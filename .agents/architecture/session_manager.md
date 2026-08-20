@@ -24,7 +24,7 @@ Tài liệu này mô tả kiến trúc đa nhiệm (multi-game sessions), chuy�
 1. Lưu trạng thái game hiện tại (tạm dừng âm thanh hoặc gọi `pauseApp` nếu không chạy nền).
 2. Hoán đổi các tham chiếu tĩnh `platform`, `display`, `MIDlet.properties` sang game mục tiêu.
 3. Tiếp tục chạy game mục tiêu (phục hồi âm thanh / gọi `startApp`).
-4. Gửi tín hiệu `Anbu.instance.onSessionSwitched()` để xóa phím bấm kẹt và đồng bộ góc xoay/độ phân giải.
+4. Gửi tín hiệu `Anbu.instance.onSessionSwitched()` để xóa phím bấm kẹt, đồng bộ góc xoay/độ phân giải và gọi `forceRepaint()` phục hồi màn hình game mới.
 
 ### b. Khởi động lại game (`restartSession`)
 - Đặt cờ `isRestartingSession = true` để ngăn `notifyDestroyed()` xóa nhầm session.

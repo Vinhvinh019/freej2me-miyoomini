@@ -533,33 +533,6 @@ public class Mobile {
 					platform.loader.mainInst._invokeStartApp();
 				}
 			}
-
-			// Refresh screen drawing
-			if (display != null && display.getCurrent() != null) {
-				javax.microedition.lcdui.Displayable cur = display.getCurrent();
-				display.setCurrent(cur);
-				if (cur instanceof javax.microedition.lcdui.Canvas) {
-					((javax.microedition.lcdui.Canvas) cur).repaint();
-				}
-			}
-
-			// Send dummy key events and queue a post-key repaint to handle games that only
-			// update on key input
-			try {
-				platform.keyPressed(0);
-				platform.keyReleased(0);
-				if (display != null) {
-					display.callSerially(new Runnable() {
-						public void run() {
-							if (display != null && display.getCurrent() instanceof javax.microedition.lcdui.Canvas) {
-								((javax.microedition.lcdui.Canvas) display.getCurrent()).repaint();
-							}
-						}
-					});
-				}
-			} catch (Throwable t) {
-				t.printStackTrace();
-			}
 		}
 
 		System.out.println("[SessionManager] Switched to session: " + target.appName);

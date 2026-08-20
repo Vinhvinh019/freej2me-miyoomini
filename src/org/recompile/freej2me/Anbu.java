@@ -1496,6 +1496,7 @@ public class Anbu {
 		configuringKeys = false;
 		applyIncCharWidth(IncCharWidth);
 		org.recompile.mobile.Mobile.saveStateFile();
+		forceRepaint();
 	}
 
 	public static void forceRepaint() {
