@@ -42,8 +42,8 @@ Tài liệu này mô tả chi tiết luồng dữ liệu đồ họa giữa Java
 ### a. Lưu trữ cấu hình
 - Mỗi game có file cấu hình riêng: `./config/<appname>/game.conf` (hoặc `appname+W+H`).
 - Các key quan trọng:
-  - `width`: Chiều rộng màn hình ảo (ví dụ `128`, `240`, `320`, `360`).
-  - `height`: Chiều cao màn hình ảo (ví dụ `128`, `160`, `320`, `240`, `640`).
+  - `width`: Chiều rộng màn hình ảo (ví dụ `128`, `240`, `320`, `360`, `640`).
+  - `height`: Chiều cao màn hình ảo (ví dụ `128`, `160`, `240`, `320`, `480`, `640`).
   - `rotation_<width>x<height>`: Góc xoay độc lập cho từng độ phân giải (`0`, `1`, `2`, `3` tương ứng 0°, 90°, 180°, 270°).
 
 ### b. Khởi động & Đồng bộ

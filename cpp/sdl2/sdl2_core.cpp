@@ -12,6 +12,7 @@ Shared Core Engine (sdl2_core)
 #include <sys/select.h>
 #include "cJSON.h"
 #include "font8x8.h"
+#include "zip_utils.h"
 #include <dirent.h>
 #include <algorithm>
 #include <sys/stat.h>
@@ -687,7 +688,7 @@ bool menu_active = false;
 static Uint32 last_menu_input_time = 0;
 int c_menuSelectedIndex = 0;
 int c_rotation = 0;
-float c_speedMultiplier = 1.0f;
+float c_speedMultiplier = 1.2f;
 int c_scaleQuality = 0;
 bool c_showKey = false;
 int c_showFpsPosition = 0;
@@ -709,7 +710,8 @@ const struct ResolutionPreset {
     { 128, 160, "128x160" },
     { 240, 320, "240x320" },
     { 320, 240, "320x240" },
-    { 360, 640, "360x640" }
+    { 360, 640, "360x640" },
+    { 640, 480, "640x480" }
 };
 const int NUM_RESOLUTION_PRESETS = sizeof(RESOLUTION_PRESETS) / sizeof(RESOLUTION_PRESETS[0]);
 
@@ -786,7 +788,7 @@ void read_freej2me_state() {
             std::string sp_item;
             while (std::getline(ss, sp_item, '|')) {
                 float sp = atof(sp_item.c_str());
-                if (sp <= 0.0f) sp = 1.0f;
+                if (sp <= 0.0f) sp = 1.2f;
                 c_sessionSpeeds.push_back(sp);
             }
             if (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionSpeeds.size()) {
@@ -974,7 +976,7 @@ Uint32 hotkey_press_time = 0;
 bool hotkey_triggered_menu = false;
 
 int orig_rotation = 0;
-float orig_speedMultiplier = 1.0f;
+float orig_speedMultiplier = 1.2f;
 int orig_resolutionIndex = 2;
 int orig_scaleQuality = 0;
 bool orig_showKey = false;
@@ -1242,19 +1244,36 @@ bool move_file(const std::string& src, const std::string& dst) {
     return true;
 }
 
+enum MoveDialogItemType {
+    MOVE_ITEM_RENAME,
+    MOVE_ITEM_FOLDER
+};
+
+struct MoveDialogItem {
+    MoveDialogItemType type;
+    std::string display_label;
+    std::string target_path; // New filename for RENAME or folder path for FOLDER
+};
+
 int selected_folder_idx = 0;
 int move_target_game_idx = -1;
 std::string move_target_game_name = "";
-std::vector<std::string> sibling_folder_names;
-std::vector<std::string> sibling_folder_paths;
+MidletInfo move_target_midlet_info;
+std::vector<MoveDialogItem> move_dialog_items;
+
+static bool move_game_file_exists(const std::string& path) {
+    struct stat st;
+    return (stat(path.c_str(), &st) == 0);
+}
 
 void open_move_game_dialog(int target_idx) {
     if (target_idx < 0 || target_idx >= (int)new_game_files.size()) return;
 
     move_target_game_idx = target_idx;
     move_target_game_name = new_game_names[target_idx];
-    sibling_folder_names.clear();
-    sibling_folder_paths.clear();
+    move_target_midlet_info.name.clear();
+    move_target_midlet_info.version.clear();
+    move_dialog_items.clear();
     selected_folder_idx = 0;
 
     std::string root = c_rootPath;
@@ -1263,6 +1282,50 @@ void open_move_game_dialog(int target_idx) {
     }
     while (root.length() > 1 && (root.back() == '/' || root.back() == '\\')) {
         root.pop_back();
+    }
+
+    std::string src_jar = root + "/" + new_game_files[target_idx];
+    extract_midlet_info_from_jar(src_jar, move_target_midlet_info);
+
+    // If MIDlet name is available and different from the current game name, add [RENAME] option as the first item
+    if (!move_target_midlet_info.name.empty() && move_target_midlet_info.name != move_target_game_name) {
+        std::string base_name = move_target_midlet_info.name;
+        std::string test_path = root + "/" + base_name + ".jar";
+        std::string new_file = base_name + ".jar";
+
+        if (move_game_file_exists(test_path)) {
+            if (!move_target_midlet_info.version.empty()) {
+                std::string ver_name = base_name + " (v" + move_target_midlet_info.version + ")";
+                test_path = root + "/" + ver_name + ".jar";
+                if (!move_game_file_exists(test_path)) {
+                    new_file = ver_name + ".jar";
+                } else {
+                    base_name = ver_name;
+                    int count = 1;
+                    while (true) {
+                        std::string num_name = base_name + " (" + std::to_string(count) + ")";
+                        test_path = root + "/" + num_name + ".jar";
+                        if (!move_game_file_exists(test_path)) {
+                            new_file = num_name + ".jar";
+                            break;
+                        }
+                        count++;
+                    }
+                }
+            } else {
+                int count = 1;
+                while (true) {
+                    std::string num_name = base_name + " (" + std::to_string(count) + ")";
+                    test_path = root + "/" + num_name + ".jar";
+                    if (!move_game_file_exists(test_path)) {
+                        new_file = num_name + ".jar";
+                        break;
+                    }
+                    count++;
+                }
+            }
+        }
+        move_dialog_items.push_back({ MOVE_ITEM_RENAME, "[RENAME] " + new_file, new_file });
     }
 
     std::string parent_path = ".";
@@ -1274,6 +1337,7 @@ void open_move_game_dialog(int target_idx) {
         current_dir_name = root.substr(pos + 1);
     }
 
+    std::vector<std::pair<std::string, std::string>> sibling_folders;
     DIR* dir = opendir(parent_path.c_str());
     if (dir) {
         struct dirent* entry;
@@ -1285,25 +1349,16 @@ void open_move_game_dialog(int target_idx) {
             struct stat st;
             if (stat(full_path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
                 if (name != current_dir_name) {
-                    sibling_folder_names.push_back(name);
-                    sibling_folder_paths.push_back(full_path);
+                    sibling_folders.push_back({ name, full_path });
                 }
             }
         }
         closedir(dir);
     }
 
-    std::vector<std::pair<std::string, std::string>> paired;
-    for (size_t i = 0; i < sibling_folder_names.size(); i++) {
-        paired.push_back({sibling_folder_names[i], sibling_folder_paths[i]});
-    }
-    std::sort(paired.begin(), paired.end());
-
-    sibling_folder_names.clear();
-    sibling_folder_paths.clear();
-    for (const auto& p : paired) {
-        sibling_folder_names.push_back(p.first);
-        sibling_folder_paths.push_back(p.second);
+    std::sort(sibling_folders.begin(), sibling_folders.end());
+    for (const auto& p : sibling_folders) {
+        move_dialog_items.push_back({ MOVE_ITEM_FOLDER, "[DIR] " + p.first, p.second });
     }
 
     move_game_dialog_active = true;
@@ -1314,7 +1369,7 @@ void execute_move_game() {
         move_game_dialog_active = false;
         return;
     }
-    if (selected_folder_idx < 0 || selected_folder_idx >= (int)sibling_folder_paths.size()) {
+    if (selected_folder_idx < 0 || selected_folder_idx >= (int)move_dialog_items.size()) {
         move_game_dialog_active = false;
         return;
     }
@@ -1328,61 +1383,94 @@ void execute_move_game() {
         src_dir.pop_back();
     }
 
-    std::string target_dir = sibling_folder_paths[selected_folder_idx];
-    std::string src_jar = src_dir + "/" + filename;
-    std::string dst_jar = target_dir + "/" + filename;
+    const auto& item = move_dialog_items[selected_folder_idx];
 
-    if (!move_file(src_jar, dst_jar)) {
-        printf("[execute_move_game] Failed to move %s to %s\n", src_jar.c_str(), dst_jar.c_str());
-        fflush(stdout);
-    } else {
-        printf("[execute_move_game] Moved %s to %s\n", src_jar.c_str(), dst_jar.c_str());
-        fflush(stdout);
+    if (item.type == MOVE_ITEM_RENAME) {
+        std::string new_file = item.target_path;
+        std::string src_jar = src_dir + "/" + filename;
+        std::string dst_jar = src_dir + "/" + new_file;
 
-        std::string bmp_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + game_name + ".bmp";
-        remove(bmp_path.c_str());
-        std::string png_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/" + game_name + ".png";
-        remove(png_path.c_str());
-    }
+        if (!move_file(src_jar, dst_jar)) {
+            printf("[execute_move_game] Failed to rename %s to %s\n", src_jar.c_str(), dst_jar.c_str());
+            fflush(stdout);
+        } else {
+            printf("[execute_move_game] Renamed %s to %s\n", src_jar.c_str(), dst_jar.c_str());
+            fflush(stdout);
 
-    for (int i = 0; i < (int)c_sessionNames.size(); i++) {
-        if (c_sessionNames[i] == game_name) {
-            sendCommandToJava(0x0E, i);
-            c_sessionNames.erase(c_sessionNames.begin() + i);
-            if (i < (int)c_sessionTextures.size()) {
-                if (c_sessionTextures[i]) SDL_DestroyTexture(c_sessionTextures[i]);
-                c_sessionTextures.erase(c_sessionTextures.begin() + i);
+            std::string bmp_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + game_name + ".bmp";
+            remove(bmp_path.c_str());
+            std::string png_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/" + game_name + ".png";
+            remove(png_path.c_str());
+
+            std::string new_game_name = new_file.substr(0, new_file.length() - 4);
+            new_game_files[move_target_game_idx] = new_file;
+            new_game_names[move_target_game_idx] = new_game_name;
+
+            if (move_target_game_idx < (int)new_game_textures.size() && new_game_textures[move_target_game_idx]) {
+                SDL_DestroyTexture(new_game_textures[move_target_game_idx]);
+                new_game_textures[move_target_game_idx] = nullptr;
             }
-            c_sessionCount = (int)c_sessionNames.size();
-            if (c_switcherIndex > c_sessionCount) {
-                c_switcherIndex = c_sessionCount;
+            if (move_target_game_idx < (int)new_game_icon_requested.size()) {
+                new_game_icon_requested[move_target_game_idx] = false;
             }
-            break;
         }
-    }
+    } else { // MOVE_ITEM_FOLDER
+        std::string target_dir = item.target_path;
+        std::string src_jar = src_dir + "/" + filename;
+        std::string dst_jar = target_dir + "/" + filename;
 
-    if (move_target_game_idx < (int)new_game_textures.size()) {
-        if (new_game_textures[move_target_game_idx]) {
-            SDL_DestroyTexture(new_game_textures[move_target_game_idx]);
+        if (!move_file(src_jar, dst_jar)) {
+            printf("[execute_move_game] Failed to move %s to %s\n", src_jar.c_str(), dst_jar.c_str());
+            fflush(stdout);
+        } else {
+            printf("[execute_move_game] Moved %s to %s\n", src_jar.c_str(), dst_jar.c_str());
+            fflush(stdout);
+
+            std::string bmp_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + game_name + ".bmp";
+            remove(bmp_path.c_str());
+            std::string png_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/" + game_name + ".png";
+            remove(png_path.c_str());
         }
-        new_game_textures.erase(new_game_textures.begin() + move_target_game_idx);
-    }
-    new_game_files.erase(new_game_files.begin() + move_target_game_idx);
-    new_game_names.erase(new_game_names.begin() + move_target_game_idx);
-    if (move_target_game_idx < (int)new_game_icon_requested.size()) {
-        new_game_icon_requested.erase(new_game_icon_requested.begin() + move_target_game_idx);
-    }
-    if (move_target_game_idx < (int)new_game_icon_check_time.size()) {
-        new_game_icon_check_time.erase(new_game_icon_check_time.begin() + move_target_game_idx);
-    }
-    if (move_target_game_idx < (int)new_game_icon_request_time.size()) {
-        new_game_icon_request_time.erase(new_game_icon_request_time.begin() + move_target_game_idx);
-    }
 
-    if (new_game_files.empty()) {
-        selected_new_game_idx = 0;
-    } else if (selected_new_game_idx >= (int)new_game_files.size()) {
-        selected_new_game_idx = (int)new_game_files.size() - 1;
+        for (int i = 0; i < (int)c_sessionNames.size(); i++) {
+            if (c_sessionNames[i] == game_name) {
+                sendCommandToJava(0x0E, i);
+                c_sessionNames.erase(c_sessionNames.begin() + i);
+                if (i < (int)c_sessionTextures.size()) {
+                    if (c_sessionTextures[i]) SDL_DestroyTexture(c_sessionTextures[i]);
+                    c_sessionTextures.erase(c_sessionTextures.begin() + i);
+                }
+                c_sessionCount = (int)c_sessionNames.size();
+                if (c_switcherIndex > c_sessionCount) {
+                    c_switcherIndex = c_sessionCount;
+                }
+                break;
+            }
+        }
+
+        if (move_target_game_idx < (int)new_game_textures.size()) {
+            if (new_game_textures[move_target_game_idx]) {
+                SDL_DestroyTexture(new_game_textures[move_target_game_idx]);
+            }
+            new_game_textures.erase(new_game_textures.begin() + move_target_game_idx);
+        }
+        new_game_files.erase(new_game_files.begin() + move_target_game_idx);
+        new_game_names.erase(new_game_names.begin() + move_target_game_idx);
+        if (move_target_game_idx < (int)new_game_icon_requested.size()) {
+            new_game_icon_requested.erase(new_game_icon_requested.begin() + move_target_game_idx);
+        }
+        if (move_target_game_idx < (int)new_game_icon_check_time.size()) {
+            new_game_icon_check_time.erase(new_game_icon_check_time.begin() + move_target_game_idx);
+        }
+        if (move_target_game_idx < (int)new_game_icon_request_time.size()) {
+            new_game_icon_request_time.erase(new_game_icon_request_time.begin() + move_target_game_idx);
+        }
+
+        if (new_game_files.empty()) {
+            selected_new_game_idx = 0;
+        } else if (selected_new_game_idx >= (int)new_game_files.size()) {
+            selected_new_game_idx = (int)new_game_files.size() - 1;
+        }
     }
 
     move_game_dialog_active = false;
@@ -1408,11 +1496,12 @@ void draw_move_game_dialog(SDL_Renderer* renderer) {
     SDL_Color white = { 255, 255, 255, 255 };
     SDL_Color cyan = { 0, 220, 255, 255 };
     SDL_Color gray = { 160, 160, 160, 255 };
+    SDL_Color green = { 100, 255, 130, 255 };
 
-    draw_string(renderer, "CHUYỂN GAME SANG THƯ MỤC KHÁC", 90, 95, 1, gold);
+    draw_string(renderer, "CHUYỂN THƯ MỤC / ĐỔI TÊN", 90, 95, 1, gold);
 
-    std::string name_disp = "Game: " + move_target_game_name;
-    if (name_disp.length() > 42) name_disp = name_disp.substr(0, 39) + "...";
+    std::string name_disp = "Tệp hiện tại: " + move_target_game_name + ".jar";
+    if (name_disp.length() > 100) name_disp = name_disp.substr(0, 97) + "...";
     draw_string(renderer, name_disp, 90, 115, 1, cyan);
 
     SDL_SetRenderDrawColor(renderer, 60, 80, 110, 255);
@@ -1424,8 +1513,8 @@ void draw_move_game_dialog(SDL_Renderer* renderer) {
     SDL_SetRenderDrawColor(renderer, 45, 60, 85, 255);
     SDL_RenderDrawRect(renderer, &list_area);
 
-    if (sibling_folder_names.empty()) {
-        draw_string_centered(renderer, "Không tìm thấy thư mục cùng cấp!", 320, 230, 1, gray);
+    if (move_dialog_items.empty()) {
+        draw_string_centered(renderer, "Không tìm thấy tùy chọn hoặc thư mục!", 320, 230, 1, gray);
     } else {
         int item_height = 36;
         int max_items = 5;
@@ -1436,34 +1525,52 @@ void draw_move_game_dialog(SDL_Renderer* renderer) {
 
         SDL_RenderSetClipRect(renderer, &list_area);
 
-        for (int i = scroll_offset; i < std::min((int)sibling_folder_names.size(), scroll_offset + max_items); i++) {
+        for (int i = scroll_offset; i < std::min((int)move_dialog_items.size(), scroll_offset + max_items); i++) {
             int item_y = 145 + (i - scroll_offset) * item_height;
             SDL_Rect item_rect = { 95, item_y, 450, item_height - 4 };
 
             bool is_sel = (i == selected_folder_idx);
+            bool is_rename = (move_dialog_items[i].type == MOVE_ITEM_RENAME);
+
             if (is_sel) {
-                SDL_SetRenderDrawColor(renderer, 35, 100, 160, 255);
+                if (is_rename) {
+                    SDL_SetRenderDrawColor(renderer, 25, 95, 75, 255);
+                } else {
+                    SDL_SetRenderDrawColor(renderer, 35, 100, 160, 255);
+                }
                 SDL_RenderFillRect(renderer, &item_rect);
                 SDL_SetRenderDrawColor(renderer, 255, 215, 0, 255);
                 SDL_RenderDrawRect(renderer, &item_rect);
                 SDL_Rect inner_sel = { 96, item_y + 1, 448, item_height - 6 };
                 SDL_RenderDrawRect(renderer, &inner_sel);
             } else {
-                SDL_SetRenderDrawColor(renderer, 28, 36, 52, 255);
+                if (is_rename) {
+                    SDL_SetRenderDrawColor(renderer, 20, 42, 38, 255);
+                } else {
+                    SDL_SetRenderDrawColor(renderer, 28, 36, 52, 255);
+                }
                 SDL_RenderFillRect(renderer, &item_rect);
                 SDL_SetRenderDrawColor(renderer, 50, 65, 90, 255);
                 SDL_RenderDrawRect(renderer, &item_rect);
             }
 
-            std::string folder_disp = "[DIR] " + sibling_folder_names[i];
-            if (folder_disp.length() > 40) folder_disp = folder_disp.substr(0, 37) + "...";
-            draw_string(renderer, folder_disp, 110, item_y + 8, 1, is_sel ? gold : white);
+            std::string disp_text = move_dialog_items[i].display_label;
+            if (disp_text.length() > 40) disp_text = disp_text.substr(0, 37) + "...";
+
+            SDL_Color text_color = white;
+            if (is_sel) {
+                text_color = gold;
+            } else if (is_rename) {
+                text_color = green;
+            }
+
+            draw_string(renderer, disp_text, 110, item_y + 8, 1, text_color);
         }
 
         SDL_RenderSetClipRect(renderer, NULL);
     }
 
-    draw_string(renderer, "Lên/Xuống: Chọn | A: Chuyển | B/Select: Hủy", 90, 365, 1, gray);
+    draw_string(renderer, "Lên/Xuống: Chọn | A: Thực hiện | B/Select: Hủy", 90, 365, 1, gray);
 }
 
 void draw_confirm_dialog(SDL_Renderer* renderer) {
@@ -1497,11 +1604,11 @@ void draw_confirm_dialog(SDL_Renderer* renderer) {
     }
 
     std::string name_disp = confirm_target_name;
-    if (name_disp.length() <= 35) {
+    if (name_disp.length() <= 100) {
         draw_string(renderer, name_disp, 100, 202, 1, cyan);
     } else {
-        std::string line1 = name_disp.substr(0, 35);
-        std::string line2 = name_disp.length() > 70 ? (name_disp.substr(35, 32) + "...") : name_disp.substr(35);
+        std::string line1 = name_disp.substr(0, 50);
+        std::string line2 = name_disp.length() > 50 ? (name_disp.substr(50, 50) + "...") : name_disp.substr(50);
         draw_string(renderer, line1, 100, 198, 1, cyan);
         draw_string(renderer, line2, 100, 216, 1, cyan);
     }
@@ -2257,6 +2364,9 @@ void *startCapturing(void *args)
 											if (key == M_UP || key == M_LEFT) confirm_selected_option = 1;
 											else if (key == M_DOWN || key == M_RIGHT) confirm_selected_option = 0;
 											else if (key == M_B || key == M_select) confirm_dialog_type = CONFIRM_NONE;
+										} else if (move_game_dialog_active) {
+											if (key == M_UP) selected_folder_idx = std::max(0, selected_folder_idx - 1);
+											else if (key == M_DOWN) selected_folder_idx = std::min((int)move_dialog_items.size() - 1, selected_folder_idx + 1);
 										} else if (new_game_menu_active) {
 											int num_cols = 6;
 											if (key == M_UP) selected_new_game_idx = std::max(0, selected_new_game_idx - num_cols);
@@ -2264,8 +2374,8 @@ void *startCapturing(void *args)
 											else if (key == M_LEFT) selected_new_game_idx = std::max(0, selected_new_game_idx - 1);
 											else if (key == M_RIGHT) selected_new_game_idx = std::min((int)new_game_files.size() - 1, selected_new_game_idx + 1);
 										} else {
-											if (key == M_UP) c_menuSelectedIndex = (c_menuSelectedIndex - 1 + 8) % 8;
-											else if (key == M_DOWN) c_menuSelectedIndex = (c_menuSelectedIndex + 1) % 8;
+											if (key == M_UP) c_menuSelectedIndex = (c_menuSelectedIndex - 1 + 9) % 9;
+											else if (key == M_DOWN) c_menuSelectedIndex = (c_menuSelectedIndex + 1) % 9;
 											else if (key == M_LEFT) handle_menu_change(false);
 											else if (key == M_RIGHT) handle_menu_change(true);
 										}
@@ -2420,7 +2530,7 @@ void *startCapturing(void *args)
 								if (key == M_UP) {
 									selected_folder_idx = std::max(0, selected_folder_idx - 1);
 								} else if (key == M_DOWN) {
-									selected_folder_idx = std::min((int)sibling_folder_names.size() - 1, selected_folder_idx + 1);
+									selected_folder_idx = std::min((int)move_dialog_items.size() - 1, selected_folder_idx + 1);
 								} else if (key == M_A || key == M_start) {
 									execute_move_game();
 								} else if (key == M_B || key == M_select) {
@@ -2760,7 +2870,7 @@ void *startCapturing(void *args)
 								if (key == SDLK_UP) {
 									selected_folder_idx = std::max(0, selected_folder_idx - 1);
 								} else if (key == SDLK_DOWN) {
-									selected_folder_idx = std::min((int)sibling_folder_names.size() - 1, selected_folder_idx + 1);
+									selected_folder_idx = std::min((int)move_dialog_items.size() - 1, selected_folder_idx + 1);
 								} else if (key == SDLK_RETURN) {
 									execute_move_game();
 								} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {

@@ -188,7 +188,7 @@ public class Mobile {
 	}
 
 	private static volatile MobilePlatform.TimeState defaultTimeState = new MobilePlatform.TimeState(
-			1.0,
+			1.2,
 			System.currentTimeMillis(),
 			System.currentTimeMillis(),
 			System.nanoTime(),

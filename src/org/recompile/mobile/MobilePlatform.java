@@ -82,7 +82,7 @@ public class MobilePlatform {
 	}
 
 	public volatile TimeState timeState = new TimeState(
-			1.0,
+			1.2,
 			System.currentTimeMillis(),
 			System.currentTimeMillis(),
 			System.nanoTime(),
@@ -536,9 +536,9 @@ public class MobilePlatform {
 					resizeLCD(confW, confH);
 				}
 			} catch (Throwable ignored) {}
-			double initialSpeed = 1.0;
+			double initialSpeed = 1.2;
 			try {
-				initialSpeed = Double.parseDouble(this.config.settings.getOrDefault("speedMultiplier", "1.0"));
+				initialSpeed = Double.parseDouble(this.config.settings.getOrDefault("speedMultiplier", "1.2"));
 			} catch (Throwable ignored) {}
 			setSpeedMultiplier(initialSpeed);
 

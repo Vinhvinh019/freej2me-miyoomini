@@ -1094,7 +1094,7 @@ public class Anbu {
 		}
 
 		screenRotation = Integer.parseInt(config.settings.getOrDefault("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
-		speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.0"));
+		speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.2"));
 		org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
 		showKey = Boolean.parseBoolean(config.settings.getOrDefault("showKey", "false"));
 		try {
@@ -1114,7 +1114,7 @@ public class Anbu {
 		// set to font.IncCharWidth of current game
 		applyIncCharWidth(IncCharWidth);
 		org.recompile.mobile.Mobile.runInBackground = Boolean
-				.parseBoolean(config.settings.getOrDefault("runInBackground", "true"));
+				.parseBoolean(config.settings.getOrDefault("runInBackground", "false"));
 	}
 
 	private class SDL {
@@ -1448,7 +1448,7 @@ public class Anbu {
 	public static Anbu instance;
 	public static Boolean hotKeyPress = false;
 	public static volatile boolean menuWasShown = false;
-	public static float speedMultiplier = 1.0f;
+	public static float speedMultiplier = 1.2f;
 	public static Boolean showKey = false;
 	public static int screenRotation = 0;
 	public static volatile int leftJoyX = 0;
@@ -1461,7 +1461,8 @@ public class Anbu {
 		{ 128, 160 },
 		{ 240, 320 },
 		{ 320, 240 },
-		{ 360, 640 }
+		{ 360, 640 },
+		{ 640, 480 }
 	};
 
 	public void setLcdDimensions(int w, int h) {
@@ -1600,6 +1601,10 @@ public class Anbu {
 
 			case 0x07: // CMD_SET_RUN_IN_BG
 				org.recompile.mobile.Mobile.runInBackground = (value == 1);
+				if (config != null) {
+					config.settings.put("runInBackground", String.valueOf(value == 1));
+					config.saveConfig();
+				}
 				break;
 
 			case 0x08: // CMD_SWITCH_GAME
