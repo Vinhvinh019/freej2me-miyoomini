@@ -74,6 +74,15 @@ public class PlatformPlayer implements Player {
 
 	private Control[] controls;
 
+	private static final java.util.concurrent.ExecutorService audioExecutor = java.util.concurrent.Executors
+			.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
+				public Thread newThread(Runnable r) {
+					Thread t = new Thread(r, "FreeJ2ME-Audio-Event-Thread");
+					t.setDaemon(true);
+					return t;
+				}
+			});
+
 	public PlatformPlayer(InputStream stream, String type) {
 		listeners = new Vector<PlayerListener>();
 		controls = new Control[3];
@@ -153,11 +162,11 @@ public class PlatformPlayer implements Player {
 		}
 		try {
 			player.stop();
-			state = Player.CLOSED;
-			notifyListeners(PlayerListener.CLOSED, null);
+			player.deallocate();
 		} catch (Exception e) {
 		}
 		state = Player.CLOSED;
+		notifyListeners(PlayerListener.CLOSED, null);
 	}
 
 	public int getState() {
@@ -319,7 +328,7 @@ public class PlatformPlayer implements Player {
 	}
 
 	public class sdlPlayer extends audioplayer {
-		private int loops = 0;
+		private int loops = 1;
 
 		private String bgmFileName = "";
 
@@ -349,7 +358,7 @@ public class PlatformPlayer implements Player {
 				bgmFileName = filename + type;
 				File file = new File(bgmFileName);
 
-				if (!file.exists()) {
+				if (!file.exists() || file.length() == 0) {
 					try {
 						file.createNewFile();
 						FileOutputStream fos = new FileOutputStream(file);
@@ -394,7 +403,7 @@ public class PlatformPlayer implements Player {
 			}
 
 			state = Player.STARTED;
-			notifyListeners(PlayerListener.STARTED, 0);
+			notifyListeners(PlayerListener.STARTED, 0L);
 		}
 
 		public void stop() {
@@ -403,7 +412,7 @@ public class PlatformPlayer implements Player {
 			}
 			manager.sdlMixerPauseMusic();
 			state = Player.PREFETCHED;
-			notifyListeners(PlayerListener.STOPPED, 0);
+			notifyListeners(PlayerListener.STOPPED, 0L);
 		}
 
 		public void deallocate() {
@@ -417,7 +426,13 @@ public class PlatformPlayer implements Player {
 		}
 
 		public void setLoopCount(int count) {
-			loops = count;
+			if (count == -1) {
+				loops = -1;
+			} else if (count <= 0) {
+				loops = 1;
+			} else {
+				loops = count;
+			}
 		}
 
 		public void setVolume(int vol) {
@@ -430,7 +445,12 @@ public class PlatformPlayer implements Player {
 		}
 
 		public void onPlaybackComplete() {
-			notifyListeners(PlayerListener.END_OF_MEDIA, 0);
+			audioExecutor.execute(new Runnable() {
+				public void run() {
+					state = Player.PREFETCHED;
+					notifyListeners(PlayerListener.END_OF_MEDIA, 0L);
+				}
+			});
 		}
 	}
 
@@ -464,7 +484,7 @@ public class PlatformPlayer implements Player {
 				bgmFileName = filename + type;
 				File file = new File(bgmFileName);
 
-				if (!file.exists()) {
+				if (!file.exists() || file.length() == 0) {
 					try {
 						file.createNewFile();
 						FileOutputStream fos = new FileOutputStream(file);
@@ -515,13 +535,13 @@ public class PlatformPlayer implements Player {
 			}
 
 			state = Player.STARTED;
-			notifyListeners(PlayerListener.STARTED, 0);
+			notifyListeners(PlayerListener.STARTED, 0L);
 		}
 
 		public void stop() {
 			manager.sdlMixerPauseWav();
 			state = Player.PREFETCHED;
-			notifyListeners(PlayerListener.STOPPED, 0);
+			notifyListeners(PlayerListener.STOPPED, 0L);
 		}
 
 		public void deallocate() {
@@ -535,10 +555,13 @@ public class PlatformPlayer implements Player {
 		}
 
 		public void setLoopCount(int count) {
-			if (count > 0) {
-				count = count - 1;
+			if (count == -1) {
+				loops = -1;
+			} else if (count > 0) {
+				loops = count - 1;
+			} else {
+				loops = 0;
 			}
-			loops = count;
 			System.out.println("wav loop: " + loops);
 		}
 

@@ -324,7 +324,7 @@ public class Anbu {
 		// gc=canvas.createGraphics();
 
 		painter = new Runnable() {
-			private long lastFrameSentRealTime = 0;
+			private long lastFrameRenderTime = 0;
 
 			public void run() {
 				if (popupShowing || guideShowing) {
@@ -333,12 +333,11 @@ public class Anbu {
 				try {
 					double mult = org.recompile.mobile.Mobile.getSpeedMultiplier();
 					long now = System.currentTimeMillis();
-					if (mult > 1.0 && pendingFrameBuffers.size() > 0) {
-						if (now - lastFrameSentRealTime < 16) {
-							return;
-						}
+					long minIntervalMs = (long) (8 / Math.max(1.0, mult));
+					if (now - lastFrameRenderTime < minIntervalMs) {
+						return;
 					}
-					lastFrameSentRealTime = now;
+					lastFrameRenderTime = now;
 
 					MobilePlatform ap = Mobile.getActivePlatform();
 					int curLcdW = (ap != null) ? ap.lcdWidth : lcdWidth;
@@ -452,7 +451,6 @@ public class Anbu {
 	}
 
 	private byte[] reusableFrameBytes;
-	private long preNanoTime = 0;
 
 	private byte[] getFrameBytesBuffer(int size) {
 		if (reusableFrameBytes == null || reusableFrameBytes.length != size) {
@@ -463,17 +461,6 @@ public class Anbu {
 
 	private void processAndSendFrame(int[] data) {
 		try {
-			long targetNanos = 1000000000L / 60L;
-			long nowNanos = System.nanoTime();
-			if (preNanoTime != 0) {
-				long elapsedNanos = nowNanos - preNanoTime;
-				long sleepNanos = targetNanos - elapsedNanos;
-				if (sleepNanos > 1000000L) {
-					Thread.sleep(sleepNanos / 1000000L);
-				}
-			}
-			preNanoTime = System.nanoTime();
-
 			long nowFpsTime = System.currentTimeMillis();
 			fpsCount++;
 			if (nowFpsTime - lastFpsMeasureTime >= 1000) {
@@ -506,21 +493,6 @@ public class Anbu {
 						break;
 				}
 				PixelFontRenderer.drawFpsString(data, lcdWidth, lcdHeight, fpsStr, x, y);
-			}
-
-			if (showfps < 60) {
-				int index = useFlag * 144;
-				for (int i = 0; i < 12; i++) {
-					for (int j = 0; j < 12; j++) {
-						int val = keyPix[index + (i * 12) + j];
-						if (val == 0) {
-							data[(10 + i) * lcdWidth + (10 + j)] = 0xFF000000;
-						} else if (val == 1) {
-							data[(10 + i) * lcdWidth + (10 + j)] = 0xFF780078;
-						}
-					}
-				}
-				showfps += 1;
 			}
 
 			MobilePlatform ap = Mobile.getActivePlatform();
@@ -1118,8 +1090,7 @@ public class Anbu {
 	}
 
 	private class SDL {
-		private Timer keytimer;
-		private TimerTask keytask;
+		private Thread inputThread;
 
 		private Process proc;
 		private InputStream keys;
@@ -1175,31 +1146,19 @@ public class Anbu {
 				// Luồng đầu vào — gửi khung hình tới giao diện
 				frame = proc.getOutputStream();
 
-				// Luồng lỗi chuẩn
-				// InputStream errorStream = proc.getErrorStream();
-				/*
-				 * InputStream errorStream = proc.getInputStream();
-				 * InputStreamReader eisr = new InputStreamReader(errorStream);
-				 * processErrorOutput = new BufferedReader(eisr);
-				 * 
-				 * String output;
-				 * System.out.println(">>>sdl interface err");
-				 * while (processErrorOutput.ready() && (output = processErrorOutput.readLine())
-				 * != null) {
-				 * System.out.println(output);
-				 * }
-				 * System.out.println("sdl interface err<<<");
-				 */
-
-				keytimer = new Timer();
-				keytask = new SDLKeyTimerTask();
-				keytimer.schedule(keytask, 0, 5); // Làm mới 5 ms
-
 				freeFrameBuffers.clear();
 				pendingFrameBuffers.clear();
 				for (int i = 0; i < 3; i++) {
 					freeFrameBuffers.add(new int[lcdWidth * lcdHeight]);
 				}
+
+				inputThread = new Thread(new Runnable() {
+					public void run() {
+						readInputLoop();
+					}
+				}, "Anbu-InputThread");
+				inputThread.setDaemon(true);
+				inputThread.start();
 
 				renderThread = new Thread(new Runnable() {
 					public void run() {
@@ -1232,7 +1191,10 @@ public class Anbu {
 		}
 
 		public void stop() {
-			keytimer.cancel();
+			if (inputThread != null) {
+				inputThread.interrupt();
+				inputThread = null;
+			}
 			if (renderThread != null) {
 				renderThread.interrupt();
 				try {
@@ -1262,187 +1224,175 @@ public class Anbu {
 			forceRepaint();
 		}
 
-		private class SDLKeyTimerTask extends TimerTask {
-			private int bin;
-			private byte[] din = new byte[6];
-			private int count = 0;
-			private int code = 0;
-			private int mobikey;
-			private int mobikeyN;
-			private int x, y;
-			private boolean press = false;
+		private void readInputLoop() {
+			int bin;
+			byte[] din = new byte[6];
+			int count = 0;
+			int code = 0;
+			int mobikey;
+			int mobikeyN;
+			boolean press = false;
 
-			public void run() {
-				try // to read keys
-				{
-					keyReadLoop: while (true) {
-						bin = keys.read();
-						if (bin == -1) {
-							return;
-						}
-						// ~ System.out.print(" "+bin);
-						din[count] = (byte) (bin & 0xFF);
-						count++;
-						if (count == 5) {
-							count = 0;
-							// System.out.println(" ("+din[0]+") <- din[0]");
+			try {
+				keyReadLoop: while (!Thread.currentThread().isInterrupted()) {
+					bin = keys.read();
+					if (bin == -1) {
+						return;
+					}
+					din[count] = (byte) (bin & 0xFF);
+					count++;
+					if (count == 5) {
+						count = 0;
 
-							switch (din[0] >>> 4) {
-								case 0: // Chế độ phím
-									code = (din[1] << 24) | (din[2] << 16) | (din[3] << 8) | din[4];
-									boolean isPressed = din[0] % 2 != 0;
+						switch (din[0] >>> 4) {
+							case 0: // Chế độ phím
+								code = (din[1] << 24) | (din[2] << 16) | (din[3] << 8) | din[4];
+								boolean isPressed = din[0] % 2 != 0;
 
-									if (code == 0x1B || code == -1 || code == 0x4000004a) {
-										Mobile.destroy();
-										sdl.stop();
-										SdlMixerManager.shutdown();
-										System.exit(0);
-										return;
-									}
-									if (code == 12) {
-										if (isPressed) {
-											virtualKeyboard.toggleActive();
-											forceRepaint();
-										}
-										continue keyReadLoop;
-									}
-									boolean justPressed = false;
-									if (!isPressed) {
-										// Key released
-										if (code == lastPressedCode) {
-											lastPressedCode = 0; // reset
-										}
-									} else {
-										// Key pressed or repeated
-										if (code != lastPressedCode) {
-											lastPressedCode = code;
-											justPressed = true;
-										}
-									}
-
-									if (guideShowing) {
-										return;
-									}
-									if (configuringKeys) {
-										System.out.println("configuringKeys lastPressedCode: " + lastPressedCode
-												+ " isPressed: " + isPressed);
-										if (lastPressedCode != 0 && isPressed) {
-											handleConfigKey(lastPressedCode);
-										}
-										return;
-									}
-
-									mobikey = getMobileKey(code, isPressed);
-									break;
-								case 2: // Chế độ Lệnh hệ thống (Command Mode)
-								{
-									int cmdId = din[1];
-									int cmdVal = ((din[2] & 0xFF) << 16) | ((din[3] & 0xFF) << 8) | (din[4] & 0xFF);
-									handleSdlCommand(cmdId, cmdVal);
-								}
+								if (code == 0x1B || code == -1 || code == 0x4000004a) {
+									Mobile.destroy();
+									sdl.stop();
+									SdlMixerManager.shutdown();
+									System.exit(0);
 									return;
-								case 3: // Bàn phím ảo - ký tự (Keyboard Char, 0x30)
-								{
-									char kbChar = (char) (din[1] & 0xFF);
-									virtualKeyboard.insertChar(kbChar);
 								}
-									return;
-								case 4: // Bàn phím ảo - hành động (Keyboard Action, 0x40)
-								{
-									int kbAction = din[1] & 0xFF;
-									if (kbAction == 0) { // DEL
-										virtualKeyboard.deleteChar();
-									} else if (kbAction == 1) { // OK - close keyboard
-										virtualKeyboard.handleOK();
-									} else if (kbAction == 2) { // SHOW - C++ signals keyboard became active
-										virtualKeyboard.setActive(true);
-									} else if (kbAction == 3) { // HIDE - C++ signals keyboard closed
-										virtualKeyboard.setActive(false);
+								if (code == 12) {
+									if (isPressed) {
+										virtualKeyboard.toggleActive();
+										forceRepaint();
+									}
+									continue keyReadLoop;
+								}
+								boolean justPressed = false;
+								if (!isPressed) {
+									// Key released
+									if (code == lastPressedCode) {
+										lastPressedCode = 0; // reset
+									}
+								} else {
+									// Key pressed or repeated
+									if (code != lastPressedCode) {
+										lastPressedCode = code;
+										justPressed = true;
 									}
 								}
-									return;
-								case 1: // Chế độ cảm ứng (chạm)
-								{
-									int rawX = ((din[1] & 0xFF) << 8) | (din[2] & 0xFF);
-									int rawY = ((din[3] & 0xFF) << 8) | (din[4] & 0xFF);
 
-									int canvasX = rawX;
-									int canvasY = rawY;
-									int W = lcdWidth;
-									int H = lcdHeight;
-
-									if (screenRotation == 1) { // 90 deg clockwise
-										canvasX = rawY;
-										canvasY = H - 1 - rawX;
-									} else if (screenRotation == 2) { // 180 deg
-										canvasX = W - 1 - rawX;
-										canvasY = H - 1 - rawY;
-									} else if (screenRotation == 3) { // 270 deg
-										canvasX = W - 1 - rawY;
-										canvasY = rawX;
-									}
-
-									if (canvasX < 0) canvasX = 0;
-									if (canvasY < 0) canvasY = 0;
-									if (canvasX >= W && W > 0) canvasX = W - 1;
-									if (canvasY >= H && H > 0) canvasY = H - 1;
-
-									boolean isTouchPressed = (din[0] & 0x01) != 0;
-
-									MobilePlatform ap = Mobile.getActivePlatform();
-									if (ap != null) {
-										if (isTouchPressed) {
-											if (!press) {
-												ap.pointerPressed(canvasX, canvasY);
-												press = true;
-											} else {
-												ap.pointerDragged(canvasX, canvasY);
-											}
-										} else {
-											ap.pointerReleased(canvasX, canvasY);
-											press = false;
-										}
-									}
+								if (guideShowing) {
+									continue keyReadLoop;
 								}
-									return;
-								/*
-								 * case 1: mobikey = getMobileKeyPad(code); break;
-								 * case 2: mobikey = getMobileKeyJoy(code); break;
-								 */
-								default:
-									continue;
-							}
+								if (configuringKeys) {
+									System.out.println("configuringKeys lastPressedCode: " + lastPressedCode
+											+ " isPressed: " + isPressed);
+									if (lastPressedCode != 0 && isPressed) {
+										handleConfigKey(lastPressedCode);
+									}
+									continue keyReadLoop;
+								}
 
-							if (mobikey == 0) // Ignore events from keys not mapped to a phone keypad key
+								mobikey = getMobileKey(code, isPressed);
+								break;
+							case 2: // Chế độ Lệnh hệ thống (Command Mode)
 							{
-								return;
+								int cmdId = din[1];
+								int cmdVal = ((din[2] & 0xFF) << 16) | ((din[3] & 0xFF) << 8) | (din[4] & 0xFF);
+								handleSdlCommand(cmdId, cmdVal);
 							}
+								continue keyReadLoop;
+							case 3: // Bàn phím ảo - ký tự (Keyboard Char, 0x30)
+							{
+								char kbChar = (char) (din[1] & 0xFF);
+								virtualKeyboard.insertChar(kbChar);
+							}
+								continue keyReadLoop;
+							case 4: // Bàn phím ảo - hành động (Keyboard Action, 0x40)
+							{
+								int kbAction = din[1] & 0xFF;
+								if (kbAction == 0) { // DEL
+									virtualKeyboard.deleteChar();
+								} else if (kbAction == 1) { // OK - close keyboard
+									virtualKeyboard.handleOK();
+								} else if (kbAction == 2) { // SHOW - C++ signals keyboard became active
+									virtualKeyboard.setActive(true);
+								} else if (kbAction == 3) { // HIDE - C++ signals keyboard closed
+									virtualKeyboard.setActive(false);
+								}
+							}
+								continue keyReadLoop;
+							case 1: // Chế độ cảm ứng (chạm)
+							{
+								int rawX = ((din[1] & 0xFF) << 8) | (din[2] & 0xFF);
+								int rawY = ((din[3] & 0xFF) << 8) | (din[4] & 0xFF);
 
-							mobikeyN = (mobikey + 64) & 0x7F; // Normalized value for indexing the pressedKeys array
+								int canvasX = rawX;
+								int canvasY = rawY;
+								int W = lcdWidth;
+								int H = lcdHeight;
 
-							MobilePlatform ap = Mobile.getActivePlatform();
-							if (din[0] % 2 == 0) {
-								// Key released
-								if (ap != null) ap.keyReleased(mobikey);
-								pressedKeys[mobikeyN] = false;
-							} else {
-								// Key pressed or repeated
+								if (screenRotation == 1) { // 90 deg clockwise
+									canvasX = rawY;
+									canvasY = H - 1 - rawX;
+								} else if (screenRotation == 2) { // 180 deg
+									canvasX = W - 1 - rawX;
+									canvasY = H - 1 - rawY;
+								} else if (screenRotation == 3) { // 270 deg
+									canvasX = W - 1 - rawY;
+									canvasY = rawX;
+								}
+
+								if (canvasX < 0) canvasX = 0;
+								if (canvasY < 0) canvasY = 0;
+								if (canvasX >= W && W > 0) canvasX = W - 1;
+								if (canvasY >= H && H > 0) canvasY = H - 1;
+
+								boolean isTouchPressed = (din[0] & 0x01) != 0;
+
+								MobilePlatform ap = Mobile.getActivePlatform();
 								if (ap != null) {
-									if (pressedKeys[mobikeyN] == false) {
-										ap.keyPressed(mobikey);
+									if (isTouchPressed) {
+										if (!press) {
+											ap.pointerPressed(canvasX, canvasY);
+											press = true;
+										} else {
+											ap.pointerDragged(canvasX, canvasY);
+										}
 									} else {
-										ap.keyRepeated(mobikey);
+										ap.pointerReleased(canvasX, canvasY);
+										press = false;
 									}
 								}
-								pressedKeys[mobikeyN] = true;
 							}
+								continue keyReadLoop;
+							default:
+								continue keyReadLoop;
+						}
 
+						if (mobikey == 0) { // Ignore events from keys not mapped to a phone keypad key
+							continue keyReadLoop;
+						}
+
+						mobikeyN = (mobikey + 64) & 0x7F; // Normalized value for indexing the pressedKeys array
+
+						MobilePlatform ap = Mobile.getActivePlatform();
+						if (din[0] % 2 == 0) {
+							// Key released
+							if (ap != null) ap.keyReleased(mobikey);
+							pressedKeys[mobikeyN] = false;
+						} else {
+							// Key pressed or repeated
+							if (ap != null) {
+								if (pressedKeys[mobikeyN] == false) {
+									ap.keyPressed(mobikey);
+								} else {
+									ap.keyRepeated(mobikey);
+								}
+							}
+							pressedKeys[mobikeyN] = true;
 						}
 					}
-				} catch (Exception e) {
 				}
+			} catch (Exception e) {
 			}
-		} // timer
+		}
 	} // sdl
 
 	public static Anbu instance;

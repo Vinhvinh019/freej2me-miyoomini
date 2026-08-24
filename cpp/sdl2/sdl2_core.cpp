@@ -227,7 +227,6 @@ bool state_rjoy_down = false;
 bool state_rjoy_left = false;
 bool state_rjoy_right = false;
 
-uint32_t frameDeadline = 0;
 uint32_t m_timer=0;
 uint32_t j_btn=0;
 
@@ -518,19 +517,6 @@ static bool vk_handle_key(int sdl_key) {
         return true;
     }
     return false;
-}
-
-void LimitFrameRate()
-{
-    const int refreshDelay = 16666;
-    uint32_t tc = SDL_GetTicks() * 1000;
-    uint32_t v = 0;
-    if (frameDeadline > tc)
-    {
-        v = tc % refreshDelay;
-        SDL_Delay(v / 1000 + 1);
-    }
-    frameDeadline = tc + v + refreshDelay;
 }
 
 uint32_t btn2keycode(uint32_t btn)
@@ -2315,10 +2301,12 @@ void *startCapturing(void *args)
 	while (capturing)
 	{
 		SDL_Event event;
-		while(SDL_PollEvent(&event))
+		if (SDL_WaitEventTimeout(&event, 10))
 		{
-			switch (event.type)
+			do
 			{
+				switch (event.type)
+				{
 				case SDL_QUIT:
 					capturing = false;
 					sendKey(-1, true);
@@ -2999,7 +2987,8 @@ void *startCapturing(void *args)
 					}
 					break;
 				}
-			}
+				}
+			} while (SDL_PollEvent(&event));
 			fflush(stderr);
 		}
 		
@@ -3009,7 +2998,6 @@ void *startCapturing(void *args)
 		}
 		
 		tick();
-		LimitFrameRate();
 	}
 	fflush(stderr);
 	pthread_exit(NULL);

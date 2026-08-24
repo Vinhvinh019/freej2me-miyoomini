@@ -101,7 +101,6 @@ void musicFinished() {
 	JNIEnv *env = NULL;
 	bool isAttached = isAttachedCurrentThread(&env);
 	
-	
 	jlong musicHandle = (jlong)(intptr_t)currentMusic;
 	auto it = g_contextMap.find(musicHandle);
 	if(it != g_contextMap.end())
@@ -109,6 +108,9 @@ void musicFinished() {
 		// 检查对象是否还有效
 		if (env->IsSameObject(it->second->jobj, nullptr) == JNI_FALSE) {
 			env->CallVoidMethod(it->second->jobj, it->second->onCallBack);
+			if (env->ExceptionCheck()) {
+				env->ExceptionClear();
+			}
 		}
 	}
 	
@@ -247,6 +249,11 @@ JNIEXPORT jint JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerPlayMus
     // 停止当前播放
     Mix_HaltMusic();
 	
+    // loops = 0 in J2ME defaults to 1 play
+    if (loops == 0) {
+        loops = 1;
+    }
+
 	if(loops!=-1)
 	{
 		Mix_HookMusicFinished(musicFinished);
@@ -281,6 +288,9 @@ JNIEXPORT jint JNICALL Java_org_recompile_mobile_SdlMixerManager_sdlMixerPlayWav
     // 停止当前播放
     Mix_HaltChannel(0);
 	
+    if (loops < -1) {
+        loops = 0;
+    }
     
     // 播放新音乐
     if (Mix_PlayChannel(0, music, loops) < 0) {

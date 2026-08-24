@@ -52,7 +52,7 @@ public class MobilePlatform {
 	public MIDletLoader loader;
 
 	public Runnable painter;
-	public final java.util.List<PlatformPlayer> players = new java.util.ArrayList<>();
+	public final java.util.List<PlatformPlayer> players = new java.util.concurrent.CopyOnWriteArrayList<>();
 
 	public String dataPath = "";
 	public String rootPath = "";

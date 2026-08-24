@@ -67,7 +67,9 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 
 	public void reset() //Internal use method, resets the Graphics object to its inital values
 	{
-		translate(-1 * translateX, -1 * translateY);
+		gc.setTransform(new AffineTransform());
+		translateX = 0;
+		translateY = 0;
 		setClip(0, 0, canvas.getWidth(), canvas.getHeight());
 		setColor(0,0,0);
 		setFont(Font.getDefaultFont());
@@ -87,19 +89,6 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	public void clearRect(int x, int y, int width, int height)
 	{
 		gc.clearRect(x, y, width, height);
-	}
-
-	private static BufferedImage sharedRGBBuffer;
-
-	private static synchronized BufferedImage getSharedRGBBuffer(int width, int height)
-	{
-		if (sharedRGBBuffer == null || sharedRGBBuffer.getWidth() < width || sharedRGBBuffer.getHeight() < height)
-		{
-			int w = Math.max(width, sharedRGBBuffer == null ? 256 : sharedRGBBuffer.getWidth());
-			int h = Math.max(height, sharedRGBBuffer == null ? 256 : sharedRGBBuffer.getHeight());
-			sharedRGBBuffer = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-		}
-		return sharedRGBBuffer;
 	}
 
 	public void copyArea(int subx, int suby, int subw, int subh, int x, int y, int anchor)
@@ -281,68 +270,56 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 			}
 			else
 			{
-				switch (transform) {
-					case Sprite.TRANS_ROT90:
-						gc.translate(x + subh, y);
-						gc.rotate(Math.PI / 2);
-						gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
-						gc.rotate(-Math.PI / 2);
-						gc.translate(-(x + subh), -y);
-						break;
-					case Sprite.TRANS_ROT180:
-						gc.translate(x + subw, y + subh);
-						gc.rotate(Math.PI);
-						gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
-						gc.rotate(-Math.PI);
-						gc.translate(-(x + subw), -(y + subh));
-						break;
-					case Sprite.TRANS_ROT270:
-						gc.translate(x, y + subw);
-						gc.rotate(Math.PI * 3 / 2);
-						gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
-						gc.rotate(-Math.PI * 3 / 2);
-						gc.translate(-x, -(y + subw));
-						break;
-					case Sprite.TRANS_MIRROR:
-						gc.translate(x + subw, y);
-						gc.scale(-1, 1);
-						gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
-						gc.scale(-1, 1);
-						gc.translate(-(x + subw), -y);
-						break;
-					case Sprite.TRANS_MIRROR_ROT90:
-						gc.translate(x + subh, y);
-						gc.rotate(Math.PI / 2);
-						gc.translate(subw, 0);
-						gc.scale(-1, 1);
-						gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
-						gc.scale(-1, 1);
-						gc.translate(-subw, 0);
-						gc.rotate(-Math.PI / 2);
-						gc.translate(-(x + subh), -y);
-						break;
-					case Sprite.TRANS_MIRROR_ROT180:
-						gc.translate(x + subw, y);
-						gc.scale(-1, 1);
-						gc.translate(subw, subh);
-						gc.rotate(Math.PI);
-						gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
-						gc.rotate(-Math.PI);
-						gc.translate(-subw, -subh);
-						gc.scale(-1, 1);
-						gc.translate(-(x + subw), -y);
-						break;
-					case Sprite.TRANS_MIRROR_ROT270:
-						gc.translate(x, y + subw);
-						gc.rotate(Math.PI * 3 / 2);
-						gc.translate(subw, 0);
-						gc.scale(-1, 1);
-						gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
-						gc.scale(-1, 1);
-						gc.translate(-subw, 0);
-						gc.rotate(-Math.PI * 3 / 2);
-						gc.translate(-x, -(y + subw));
-						break;
+				AffineTransform oldTx = gc.getTransform();
+				try
+				{
+					switch (transform) {
+						case Sprite.TRANS_ROT90:
+							gc.translate(x + subh, y);
+							gc.rotate(Math.PI / 2);
+							gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
+							break;
+						case Sprite.TRANS_ROT180:
+							gc.translate(x + subw, y + subh);
+							gc.rotate(Math.PI);
+							gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
+							break;
+						case Sprite.TRANS_ROT270:
+							gc.translate(x, y + subw);
+							gc.rotate(Math.PI * 3 / 2);
+							gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
+							break;
+						case Sprite.TRANS_MIRROR:
+							gc.translate(x + subw, y);
+							gc.scale(-1, 1);
+							gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
+							break;
+						case Sprite.TRANS_MIRROR_ROT90:
+							gc.translate(x + subh, y);
+							gc.rotate(Math.PI / 2);
+							gc.translate(subw, 0);
+							gc.scale(-1, 1);
+							gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
+							break;
+						case Sprite.TRANS_MIRROR_ROT180:
+							gc.translate(x + subw, y);
+							gc.scale(-1, 1);
+							gc.translate(subw, subh);
+							gc.rotate(Math.PI);
+							gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
+							break;
+						case Sprite.TRANS_MIRROR_ROT270:
+							gc.translate(x, y + subw);
+							gc.rotate(Math.PI * 3 / 2);
+							gc.translate(subw, 0);
+							gc.scale(-1, 1);
+							gc.drawImage(image.platformImage.getCanvas(), 0, 0, subw, subh, subx, suby, subx + subw, suby + subh, null);
+							break;
+					}
+				}
+				finally
+				{
+					gc.setTransform(oldTx);
 				}
 			}
 		}
@@ -356,40 +333,37 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	{
 		if (width < 1 || height < 1 || rgbData == null) { return; }
 
-		BufferedImage temp = getSharedRGBBuffer(width, height);
-
+		int[] tempRgb = new int[width * height];
 		if (!processAlpha)
 		{
-			int[] tempRgb = new int[width * height];
 			for (int row = 0; row < height; row++) {
 				for (int col = 0; col < width; col++) {
 					int srcIdx = offset + row * scanlength + col;
-					if (srcIdx < rgbData.length) {
+					if (srcIdx >= 0 && srcIdx < rgbData.length) {
 						tempRgb[row * width + col] = rgbData[srcIdx] | 0xFF000000;
 					}
 				}
 			}
-			temp.setRGB(0, 0, width, height, tempRgb, 0, width);
 		}
 		else
 		{
 			if (offset == 0 && scanlength == width && rgbData.length >= width * height) {
-				temp.setRGB(0, 0, width, height, rgbData, 0, width);
+				tempRgb = rgbData;
 			} else {
-				int[] tempRgb = new int[width * height];
 				for (int row = 0; row < height; row++) {
 					for (int col = 0; col < width; col++) {
 						int srcIdx = offset + row * scanlength + col;
-						if (srcIdx < rgbData.length) {
+						if (srcIdx >= 0 && srcIdx < rgbData.length) {
 							tempRgb[row * width + col] = rgbData[srcIdx];
 						}
 					}
 				}
-				temp.setRGB(0, 0, width, height, tempRgb, 0, width);
 			}
 		}
-		
-		gc.drawImage(temp, x, y, x + width, y + height, 0, 0, width, height, null);
+
+		BufferedImage temp = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+		temp.setRGB(0, 0, width, height, tempRgb, 0, width);
+		gc.drawImage(temp, x, y, null);
 	}
 
 
@@ -410,31 +384,33 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 
 	public void drawString(String str, int x, int y, int anchor)
 	{
-		if(str!=null)
+		if (str != null)
 		{
-			x = AnchorX(x, fm.stringWidth(str), anchor);
-			// y = y + gc.getFontMetrics().getAscent() - 1;
-			// y = AnchorY(y, gc.getFontMetrics().getHeight(), anchor);
+			Font currentFont = getFont();
+			int strW = (currentFont != null) ? currentFont.stringWidth(str) : (fm != null ? fm.stringWidth(str) : 0);
+			x = AnchorX(x, strW, anchor);
+			int ascent = (fm != null) ? fm.getAscent() : 10;
+			int descent = (fm != null) ? fm.getDescent() : 2;
+
 			if ((anchor & BOTTOM) > 0) {
-				y = y - fm.getDescent();
+				y = y - descent;
 			} else if ((anchor & VCENTER) > 0) {
-				y = y - (fm.getDescent() + fm.getAscent()) / 2;
+				y = y - (descent + ascent) / 2;
 			} else if ((anchor & BASELINE) > 0) {
 				y = y;
 			} else {
-				y = y + fm.getAscent();
+				y = y + ascent;
 			}
-			
-			
+
 			gc.drawString(str, x, y);
 		}
 	}
 
 	public void drawSubstring(String str, int offset, int len, int x, int y, int anchor)
 	{
-		if (str.length() >= offset + len)
+		if (str != null && offset >= 0 && len >= 0 && offset + len <= str.length())
 		{
-			drawString(str.substring(offset, offset+len), x, y, anchor);
+			drawString(str.substring(offset, offset + len), x, y, anchor);
 		}
 	}
 
@@ -476,8 +452,11 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 
 	public void setFont(Font font)
 	{
+		if (font == null) {
+			font = Font.getDefaultFont();
+		}
 		super.setFont(font);
-		if (font != null) {
+		if (font != null && font.awtFont != null) {
 			gc.setFont(font.awtFont);
 			fm = (font.fm != null) ? font.fm : gc.getFontMetrics();
 		}
@@ -488,19 +467,33 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	public void setClip(int x, int y, int width, int height)
 	{
 		gc.setClip(x, y, width, height);
-		clipX = (int)gc.getClipBounds().getX();
-		clipY = (int)gc.getClipBounds().getY();
-		clipWidth = (int)gc.getClipBounds().getWidth();
-		clipHeight = (int)gc.getClipBounds().getHeight();
+		java.awt.Rectangle bounds = gc.getClipBounds();
+		if (bounds != null) {
+			clipX = (int) bounds.getX();
+			clipY = (int) bounds.getY();
+			clipWidth = (int) bounds.getWidth();
+			clipHeight = (int) bounds.getHeight();
+		} else {
+			clipX = x;
+			clipY = y;
+			clipWidth = 0;
+			clipHeight = 0;
+		}
 	}
 
 	public void clipRect(int x, int y, int width, int height)
 	{
 		gc.clipRect(x, y, width, height);
-		clipX = (int)gc.getClipBounds().getX();
-		clipY = (int)gc.getClipBounds().getY();
-		clipWidth = (int)gc.getClipBounds().getWidth();
-		clipHeight = (int)gc.getClipBounds().getHeight();
+		java.awt.Rectangle bounds = gc.getClipBounds();
+		if (bounds != null) {
+			clipX = (int) bounds.getX();
+			clipY = (int) bounds.getY();
+			clipWidth = (int) bounds.getWidth();
+			clipHeight = (int) bounds.getHeight();
+		} else {
+			clipWidth = 0;
+			clipHeight = 0;
+		}
 	}
 
 	//public int getTranslateX() { }

@@ -47,9 +47,8 @@ public class Display
 
 	public Vector<Runnable> serialCalls;
 
-	private Timer timer;
-
-	private SerialCallTimerTask timertask;
+	private volatile boolean isRunning = true;
+	private Thread edtThread;
 
 	public static volatile Thread eventThread = null;
 
@@ -61,13 +60,55 @@ public class Display
 		Mobile.saveCurrentSession(Mobile.getPlatform().originalJarUrl);
 
 		serialCalls = new Vector<Runnable>(16);
-		timer = new Timer();
-		timertask = new SerialCallTimerTask();
-		timer.scheduleAtFixedRate(timertask, 0, 15);
+		isRunning = true;
+		edtThread = new Thread(new Runnable()
+		{
+			public void run()
+			{
+				Display.eventThread = Thread.currentThread();
+				while (isRunning)
+				{
+					Runnable r = null;
+					synchronized (serialCalls)
+					{
+						while (serialCalls.isEmpty() && isRunning)
+						{
+							try
+							{
+								serialCalls.wait();
+							}
+							catch (InterruptedException e)
+							{
+								if (!isRunning) return;
+							}
+						}
+						if (!serialCalls.isEmpty())
+						{
+							r = serialCalls.remove(0);
+						}
+					}
+					if (r != null)
+					{
+						try
+						{
+							r.run();
+						}
+						catch (Throwable e)
+						{
+							System.err.println("[Display] Exception in serial call: " + e);
+							e.printStackTrace();
+						}
+					}
+				}
+			}
+		}, "Display-EDT");
+		edtThread.setDaemon(true);
+		edtThread.start();
 	}
 
 	public void callSerially(Runnable r)
 	{
+		if (r == null) return;
 		synchronized (serialCalls)
 		{
 			if (r instanceof Canvas.RepaintRunnable)
@@ -85,37 +126,7 @@ public class Display
 				return;
 			}
 			serialCalls.add(r);
-		}
-	}
-	private class SerialCallTimerTask extends TimerTask
-	{
-		public void run()
-		{
-			Display.eventThread = Thread.currentThread();
-			int count = serialCalls.size();
-			for (int i = 0; i < count; i++)
-			{
-				Runnable r = null;
-				synchronized (serialCalls)
-				{
-					if (!serialCalls.isEmpty())
-					{
-						r = serialCalls.remove(0);
-					}
-				}
-				if (r != null)
-				{
-					try
-					{
-						r.run();
-					}
-					catch (Throwable e)
-					{
-						System.err.println("[Display] Exception in serial call: " + e);
-						e.printStackTrace();
-					}
-				}
-			}
+			serialCalls.notifyAll();
 		}
 	}
 
