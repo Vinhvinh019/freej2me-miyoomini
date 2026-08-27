@@ -771,7 +771,8 @@ public class Anbu {
 				parent.mkdirs();
 			}
 
-			try (java.io.FileOutputStream fos = new java.io.FileOutputStream(file)) {
+			File tmpPart = new File(file.getAbsolutePath() + ".tmp");
+			try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tmpPart)) {
 				fos.write(header);
 
 				int[] pixels = new int[width * height];
@@ -805,8 +806,15 @@ public class Anbu {
 					}
 					fos.write(rowBuffer);
 				}
-				return true;
+				fos.flush();
 			}
+			if (tmpPart.exists()) {
+				if (file.exists()) {
+					file.delete();
+				}
+				tmpPart.renameTo(file);
+			}
+			return true;
 		} catch (Exception e) {
 			System.err.println("Error writing custom BMP: " + e.getMessage());
 			e.printStackTrace();
@@ -1639,39 +1647,39 @@ public class Anbu {
 				break;
 
 			case 0x04: // CMD_SET_SPEED
-				float speed = value / 10.0f; // Decode speed factor
-				speedMultiplier = speed;
-				org.recompile.mobile.Mobile.setSpeedMultiplier(speed);
-				org.recompile.mobile.MobilePlatform currentP = org.recompile.mobile.Mobile.getActivePlatform();
-				if (currentP != null && currentP.config != null) {
-					currentP.config.settings.put("speedMultiplier", String.valueOf(speed));
-					currentP.config.saveConfig();
-				} else if (config != null) {
-					config.settings.put("speedMultiplier", String.valueOf(speed));
-					config.saveConfig();
+				float sp = value / 10.0f;
+				if (sp <= 0.0f) {
+					sp = 1.0f;
 				}
+				speedMultiplier = sp;
+				org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
+				guideShowing = false;
+				forceRepaint();
 				org.recompile.mobile.Mobile.saveStateFile();
 				break;
 
 			case 0x05: // CMD_SET_SHOW_KEY
 				showKey = (value == 1);
+				guideShowing = false;
+				forceRepaint();
 				break;
 
-			case 0x06: // CMD_SET_SHOW_FPS
+			case 0x06: // CMD_SET_SHOW_FPS_POSITION
 				showFpsPosition = value;
+				SDLConfig.setGlobal("showFpsPosition", String.valueOf(showFpsPosition));
+				guideShowing = false;
+				forceRepaint();
 				break;
 
-			case 0x07: // CMD_SET_RUN_IN_BG
+			case 0x07: // CMD_SET_RUN_IN_BACKGROUND
 				org.recompile.mobile.Mobile.runInBackground = (value == 1);
-				if (config != null) {
-					config.settings.put("runInBackground", String.valueOf(value == 1));
-					config.saveConfig();
-				}
+				SDLConfig.setGlobal("runInBackground", String.valueOf(org.recompile.mobile.Mobile.runInBackground));
+				guideShowing = false;
+				forceRepaint();
 				break;
 
-			case 0x08: // CMD_SWITCH_GAME
-				if (value >= 0 && value < org.recompile.mobile.Mobile.sessions.size()
-						&& value != org.recompile.mobile.Mobile.activeSessionIndex) {
+			case 0x08: // CMD_SWITCH_SESSION
+				if (value >= 0) {
 					guideShowing = false;
 					org.recompile.mobile.Mobile.switchToSession(value);
 					forceRepaint();
@@ -1680,7 +1688,10 @@ public class Anbu {
 
 			case 0x09: // CMD_SET_SCALE_QUALITY
 				scaleQuality = value;
-				SDLConfig.setGlobal("scaleQuality_" + lcdWidth + "x" + lcdHeight, String.valueOf(scaleQuality));
+				org.recompile.mobile.MobilePlatform curAp = org.recompile.mobile.Mobile.getActivePlatform();
+				int curW = (curAp != null) ? curAp.lcdWidth : lcdWidth;
+				int curH = (curAp != null) ? curAp.lcdHeight : lcdHeight;
+				SDLConfig.setGlobal("scaleQuality_" + curW + "x" + curH, String.valueOf(scaleQuality));
 				guideShowing = false;
 				forceRepaint();
 				org.recompile.mobile.Mobile.saveStateFile();

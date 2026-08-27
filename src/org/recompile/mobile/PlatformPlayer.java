@@ -340,7 +340,8 @@ public class PlatformPlayer implements Player {
 
 		public sdlPlayer(InputStream stream, String type) {
 			try {
-				String rmsPath = "./rms/" + Mobile.getPlatform().loader.suitename;
+				String suiteName = javax.microedition.rms.impl.AndroidRecordStoreManager.getCurrentSuiteName();
+				String rmsPath = "./rms/" + suiteName;
 				try {
 					Files.createDirectories(Paths.get(rmsPath));
 				} catch (Exception e) {
@@ -352,7 +353,7 @@ public class PlatformPlayer implements Player {
 				String filename = "";
 				if ((len = stream.read(buffer)) != -1) {
 					filename = encodeMD5String(buffer);
-					filename = "./rms/" + Mobile.getPlatform().loader.suitename + "/" + filename;
+					filename = "./rms/" + suiteName + "/" + filename;
 				}
 
 				bgmFileName = filename + type;
@@ -467,7 +468,8 @@ public class PlatformPlayer implements Player {
 
 		public sdlWavPlayer(InputStream stream, String type) {
 			try {
-				String rmsPath = "./rms/" + Mobile.getPlatform().loader.suitename;
+				String suiteName = javax.microedition.rms.impl.AndroidRecordStoreManager.getCurrentSuiteName();
+				String rmsPath = "./rms/" + suiteName;
 				try {
 					Files.createDirectories(Paths.get(rmsPath));
 				} catch (Exception e) {
@@ -478,7 +480,7 @@ public class PlatformPlayer implements Player {
 				String filename = "";
 				if ((len = stream.read(buffer)) != -1) {
 					filename = encodeMD5String(buffer);
-					filename = "./rms/" + Mobile.getPlatform().loader.suitename + "/" + filename;
+					filename = "./rms/" + suiteName + "/" + filename;
 				}
 
 				bgmFileName = filename + type;

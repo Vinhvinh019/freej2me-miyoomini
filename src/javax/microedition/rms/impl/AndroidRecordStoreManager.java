@@ -42,10 +42,6 @@ import javax.microedition.rms.InvalidRecordIDException;
 import javax.microedition.rms.RecordStore;
 import javax.microedition.rms.RecordStoreException;
 import javax.microedition.rms.RecordStoreNotFoundException;
-//import javax.microedition.shell.AppClassLoader;
-//import javax.microedition.util.ContextHolder;
-
-//import ru.playsoftware.j2meloader.util.FileUtils;
 
 import org.recompile.mobile.Mobile;
 
@@ -59,20 +55,31 @@ public class AndroidRecordStoreManager implements RecordStoreManager {
 	private final static Object NULL_STORE = new Object();
 
 	public static final String ILLEGAL_FILENAME_CHARS = "[/\\\\:*?\"<>|]";
-	
-	//数据存储路径
-	private static String dataDir="./rms/"+Mobile.getPlatform().loader.suitename;
 
-	private Map<String, Object> recordStores = null;
+	// Store isolated cache of record stores per game suitename
+	private static final Map<String, Map<String, Object>> suiteRecordStores = new ConcurrentHashMap<>();
 
 	@Override
 	public String getName() {
 		return "Android record store";
 	}
+
+	public static String getCurrentSuiteName() {
+		String suitename = "";
+		org.recompile.mobile.MobilePlatform ap = Mobile.getActivePlatform();
+		if (ap != null && ap.loader != null && ap.loader.suitename != null && !ap.loader.suitename.isEmpty()) {
+			suitename = ap.loader.suitename;
+		} else if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null && Mobile.getPlatform().loader.suitename != null) {
+			suitename = Mobile.getPlatform().loader.suitename;
+		}
+		if (suitename == null || suitename.isEmpty()) {
+			suitename = "default";
+		}
+		return suitename;
+	}
 	
-	private static String getDataDir()
-	{
-		return dataDir;
+	public static String getDataDir() {
+		return "./rms/" + getCurrentSuiteName();
 	}
 	
 	public static FileOutputStream openFileOutput(String name) throws FileNotFoundException {
@@ -96,24 +103,29 @@ public class AndroidRecordStoreManager implements RecordStoreManager {
 		return new File(getDataDir(), name);
 	}
 
-	private synchronized void initializeIfNecessary() {
-		if (recordStores == null) {
-			recordStores = new ConcurrentHashMap<>();
-			String[] list = new File(getDataDir()).list();
+	private synchronized Map<String, Object> getRecordStoresForCurrentSuite() {
+		String suiteName = getCurrentSuiteName();
+		Map<String, Object> stores = suiteRecordStores.get(suiteName);
+		if (stores == null) {
+			stores = new ConcurrentHashMap<>();
+			File dataDir = new File(getDataDir());
+			String[] list = dataDir.list();
 			if (list != null) {
 				for (String fileName : list) {
 					if (fileName.endsWith(RECORD_STORE_HEADER_SUFFIX)) {
-						recordStores.put(fileName.substring(0,
+						stores.put(fileName.substring(0,
 								fileName.length() - RECORD_STORE_HEADER_SUFFIX.length()), NULL_STORE);
 					}
 				}
 			}
+			suiteRecordStores.put(suiteName, stores);
 		}
+		return stores;
 	}
 
 	@Override
 	public void deleteRecordStore(String recordStoreName) throws RecordStoreException {
-		initializeIfNecessary();
+		Map<String, Object> recordStores = getRecordStoresForCurrentSuite();
 
 		recordStoreName = recordStoreName.replaceAll(ILLEGAL_FILENAME_CHARS, "");
 		Object value = recordStores.get(recordStoreName);
@@ -138,13 +150,13 @@ public class AndroidRecordStoreManager implements RecordStoreManager {
 		}
 
 		recordStores.remove(recordStoreName);
-		Log.d(TAG, "RecordStore " + recordStoreName + " deleted");
+		Log.d(TAG, "RecordStore " + recordStoreName + " deleted from " + dataDir.getPath());
 	}
 
 	@Override
 	public RecordStore openRecordStore(String recordStoreName, boolean createIfNecessary)
 			throws RecordStoreException {
-		initializeIfNecessary();
+		Map<String, Object> recordStores = getRecordStoresForCurrentSuite();
 		recordStoreName = recordStoreName.replaceAll(ILLEGAL_FILENAME_CHARS, "");
 
 		Object value = recordStores.get(recordStoreName);
@@ -205,14 +217,13 @@ public class AndroidRecordStoreManager implements RecordStoreManager {
 
 		}
 
-		Log.d(TAG, "RecordStore " + recordStoreName + " opened");
+		Log.d(TAG, "RecordStore " + recordStoreName + " opened in " + getDataDir());
 		return recordStoreImpl;
 	}
 
 	@Override
 	public String[] listRecordStores() {
-		initializeIfNecessary();
-
+		Map<String, Object> recordStores = getRecordStoresForCurrentSuite();
 		String[] result = recordStores.keySet().toArray(new String[0]);
 
 		if (result.length > 0) {

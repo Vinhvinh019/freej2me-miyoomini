@@ -193,15 +193,124 @@ inline void ui_draw_badge(SDL_Renderer* renderer, int x, int y, const std::strin
     draw_string_centered(renderer, text, x + badge_w / 2, y + 2, 1, fg);
 }
 
-// Draw a modern keycap hint (e.g. [A], [Select])
-inline void ui_draw_keycap_hint(SDL_Renderer* renderer, const std::string& key, const std::string& label, int x, int y) {
+// Draw a modern keycap hint (e.g. [A], [Select]) with optional accent color
+inline void ui_draw_keycap_hint(SDL_Renderer* renderer, const std::string& key, const std::string& label, int x, int y, SDL_Color key_col = UITheme::ACCENT_CYAN, SDL_Color label_col = UITheme::TEXT_SECONDARY) {
     int key_w = get_string_width(renderer, key, 1) + 10;
     SDL_Rect key_rect = { x, y, key_w, 20 };
     ui_draw_rounded_box(renderer, key_rect, 4, SDL_Color{ 45, 55, 75, 255 });
-    ui_draw_rounded_border(renderer, key_rect, 4, SDL_Color{ 90, 110, 140, 255 });
-    draw_string_centered(renderer, key, x + key_w / 2, y + 2, 1, UITheme::ACCENT_CYAN);
     
-    draw_string(renderer, label, x + key_w + 6, y + 2, 1, UITheme::TEXT_SECONDARY);
+    // If key color is RED, highlight the keycap border with Red
+    SDL_Color border_col = (key_col.r == UITheme::ACCENT_RED.r && key_col.g == UITheme::ACCENT_RED.g && key_col.b == UITheme::ACCENT_RED.b) ? UITheme::ACCENT_RED : SDL_Color{ 90, 110, 140, 255 };
+    ui_draw_rounded_border(renderer, key_rect, 4, border_col);
+    draw_string_centered(renderer, key, x + key_w / 2, y + 2, 1, key_col);
+    
+    draw_string(renderer, label, x + key_w + 6, y + 2, 1, label_col);
+}
+
+// Draw modern vertical scrollbar track and thumb indicator
+inline void ui_draw_scrollbar(SDL_Renderer* renderer, int x, int y, int h, int total_items, int visible_items, float current_scroll) {
+    if (total_items <= visible_items || total_items <= 0 || visible_items <= 0) return;
+
+    // Background track
+    SDL_Rect track = { x, y, 4, h };
+    ui_draw_rounded_box(renderer, track, 2, SDL_Color{ 18, 26, 38, 220 });
+
+    // Thumb calculation
+    int thumb_h = std::max(18, (int)((float)visible_items / (float)total_items * (float)h));
+    int max_scroll = std::max(1, total_items - visible_items);
+    float ratio = std::max(0.0f, std::min(1.0f, current_scroll / (float)max_scroll));
+    int thumb_y = y + (int)(ratio * (float)(h - thumb_h) + 0.5f);
+
+    SDL_Rect thumb = { x, thumb_y, 4, thumb_h };
+    ui_draw_rounded_box(renderer, thumb, 2, UITheme::ACCENT_CYAN);
+}
+
+// Draw a stylish retro Java Coffee Cup placeholder icon for games without custom art
+inline void ui_draw_java_placeholder_icon(SDL_Renderer* renderer, const SDL_Rect& r, const std::string& name) {
+    // 1. Background card
+    ui_draw_rounded_box(renderer, r, 6, SDL_Color{ 24, 32, 48, 255 });
+    ui_draw_rounded_border(renderer, r, 6, SDL_Color{ 45, 60, 85, 255 });
+
+    int cx = r.x + r.w / 2;
+    int cy = r.y + 24;
+
+    // 2. Coffee steam curves (Gold & Red accents)
+    SDL_SetRenderDrawColor(renderer, UITheme::ACCENT_GOLD.r, UITheme::ACCENT_GOLD.g, UITheme::ACCENT_GOLD.b, 230);
+    SDL_RenderDrawLine(renderer, cx - 4, cy - 8, cx - 2, cy - 12);
+    SDL_RenderDrawLine(renderer, cx - 2, cy - 12, cx - 4, cy - 16);
+
+    SDL_SetRenderDrawColor(renderer, UITheme::ACCENT_RED.r, UITheme::ACCENT_RED.g, UITheme::ACCENT_RED.b, 230);
+    SDL_RenderDrawLine(renderer, cx + 2, cy - 8, cx + 4, cy - 12);
+    SDL_RenderDrawLine(renderer, cx + 4, cy - 12, cx + 2, cy - 16);
+
+    // 3. Coffee cup body
+    SDL_Rect cup_body = { cx - 10, cy - 6, 20, 14 };
+    ui_draw_rounded_box(renderer, cup_body, 3, SDL_Color{ 38, 90, 140, 255 });
+    ui_draw_rounded_border(renderer, cup_body, 3, UITheme::ACCENT_CYAN);
+
+    // 4. Cup handle on right
+    SDL_Rect handle = { cx + 9, cy - 4, 4, 8 };
+    ui_draw_rounded_border(renderer, handle, 2, UITheme::ACCENT_CYAN);
+
+    // 5. Cup saucer
+    SDL_Rect saucer = { cx - 13, cy + 9, 26, 2 };
+    ui_draw_rounded_box(renderer, saucer, 1, UITheme::ACCENT_CYAN);
+
+    // 6. Abbreviated game label text at the bottom
+    std::string label = name;
+    if (label.length() > 3) label = label.substr(0, 3);
+    draw_string_centered(renderer, label, cx, r.y + r.h - 18, 1, UITheme::ACCENT_GOLD);
+}
+
+// Draw subtle, non-intrusive running status indicator (Mini green LED with soft play dot)
+inline void ui_draw_running_badge(SDL_Renderer* renderer, int card_x, int card_y, int card_w, int card_h) {
+    // Mini status badge in top-right corner (14x14)
+    int tag_w = 14;
+    int tag_h = 14;
+    SDL_Rect tag = { card_x + card_w - tag_w - 3, card_y + 3, tag_w, tag_h };
+
+    // Dark slate background with soft green border
+    ui_draw_rounded_box(renderer, tag, 4, SDL_Color{ 10, 24, 18, 230 });
+    ui_draw_rounded_border(renderer, tag, 4, SDL_Color{ 30, 160, 90, 200 });
+
+    // Mini sharp play icon (3px wide) inside badge
+    int tx = tag.x + 5;
+    int ty = tag.y + 7;
+    SDL_SetRenderDrawColor(renderer, 50, 230, 130, 255);
+    SDL_RenderDrawLine(renderer, tx, ty - 3, tx, ty + 3);
+    SDL_RenderDrawLine(renderer, tx + 1, ty - 2, tx + 1, ty + 2);
+    SDL_RenderDrawLine(renderer, tx + 2, ty - 1, tx + 2, ty + 1);
+    SDL_RenderDrawPoint(renderer, tx + 3, ty);
+}
+
+// Draw prominent, sharp focus selection frame with corner brackets for Java Grid
+inline void ui_draw_grid_selection_frame(SDL_Renderer* renderer, int sel_x, int sel_y, int size) {
+    SDL_Rect sel_rect = { sel_x - 3, sel_y - 3, size + 6, size + 6 };
+
+    // 1. Dual-line glowing frame
+    ui_draw_rounded_border(renderer, sel_rect, 4, UITheme::ACCENT_GOLD);
+    SDL_Rect inner_rect = { sel_rect.x + 1, sel_rect.y + 1, sel_rect.w - 2, sel_rect.h - 2 };
+    ui_draw_rounded_border(renderer, inner_rect, 3, SDL_Color{ 255, 220, 80, 200 });
+
+    // 2. High-contrast corner brackets (Length 10px, Thickness 2px)
+    int clen = 10;
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+
+    // Top-Left corner
+    SDL_RenderDrawLine(renderer, sel_rect.x - 1, sel_rect.y - 1, sel_rect.x + clen, sel_rect.y - 1);
+    SDL_RenderDrawLine(renderer, sel_rect.x - 1, sel_rect.y - 1, sel_rect.x - 1, sel_rect.y + clen);
+
+    // Top-Right corner
+    SDL_RenderDrawLine(renderer, sel_rect.x + sel_rect.w - clen, sel_rect.y - 1, sel_rect.x + sel_rect.w, sel_rect.y - 1);
+    SDL_RenderDrawLine(renderer, sel_rect.x + sel_rect.w, sel_rect.y - 1, sel_rect.x + sel_rect.w, sel_rect.y + clen);
+
+    // Bottom-Left corner
+    SDL_RenderDrawLine(renderer, sel_rect.x - 1, sel_rect.y + sel_rect.h, sel_rect.x + clen, sel_rect.y + sel_rect.h);
+    SDL_RenderDrawLine(renderer, sel_rect.x - 1, sel_rect.y + sel_rect.h - clen, sel_rect.x - 1, sel_rect.y + sel_rect.h);
+
+    // Bottom-Right corner
+    SDL_RenderDrawLine(renderer, sel_rect.x + sel_rect.w - clen, sel_rect.y + sel_rect.h, sel_rect.x + sel_rect.w, sel_rect.y + sel_rect.h);
+    SDL_RenderDrawLine(renderer, sel_rect.x + sel_rect.w, sel_rect.y + sel_rect.h - clen, sel_rect.x + sel_rect.w, sel_rect.y + sel_rect.h);
 }
 
 // Draw window overlay container with frame, title and accent line
@@ -229,15 +338,33 @@ inline void ui_draw_window_frame(SDL_Renderer* renderer, const SDL_Rect& box, co
     ui_draw_gradient_h(renderer, header_line, UITheme::ACCENT_CYAN, UITheme::ACCENT_PURPLE);
 }
 
+// Helper for frame-rate independent smooth animation lerp
+inline float ui_lerp(float current, float target, float speed, float dt) {
+    if (std::abs(target - current) < 0.001f) return target;
+    float factor = 1.0f - std::exp(-speed * dt);
+    return current + (target - current) * factor;
+}
+
+// Draw animated selection highlight bar
+inline void ui_draw_selection_bar(SDL_Renderer* renderer, int x, int y, int w, int h) {
+    SDL_Rect row_rect = { x, y, w, h };
+    ui_draw_rounded_gradient_h(renderer, row_rect, 8, UITheme::ROW_HIGHLIGHT_L, UITheme::ROW_HIGHLIGHT_R);
+    ui_draw_rounded_border(renderer, row_rect, 8, UITheme::ACCENT_CYAN);
+    SDL_Rect pill = { row_rect.x + 4, row_rect.y + 4, 4, row_rect.h - 8 };
+    ui_draw_rounded_box(renderer, pill, 2, UITheme::ACCENT_GOLD);
+}
+
 // Draw a single menu row with left-aligned option value and optional active subtitle
-inline void ui_draw_menu_row(SDL_Renderer* renderer, int x, int y, int w, int h, const std::string& label, const std::string& val_or_desc, int opt_x, bool is_sel, bool is_toggle = false, bool toggle_state = false, bool is_arrow = false) {
+inline void ui_draw_menu_row(SDL_Renderer* renderer, int x, int y, int w, int h, const std::string& label, const std::string& val_or_desc, int opt_x, bool is_sel, bool is_toggle = false, bool toggle_state = false, bool is_arrow = false, bool draw_bg = true) {
     SDL_Rect row_rect = { x, y, w, h };
 
     if (is_sel) {
-        ui_draw_rounded_gradient_h(renderer, row_rect, 8, UITheme::ROW_HIGHLIGHT_L, UITheme::ROW_HIGHLIGHT_R);
-        ui_draw_rounded_border(renderer, row_rect, 8, UITheme::ACCENT_CYAN);
-        SDL_Rect pill = { row_rect.x + 4, row_rect.y + 4, 4, row_rect.h - 8 };
-        ui_draw_rounded_box(renderer, pill, 2, UITheme::ACCENT_GOLD);
+        if (draw_bg) {
+            ui_draw_rounded_gradient_h(renderer, row_rect, 8, UITheme::ROW_HIGHLIGHT_L, UITheme::ROW_HIGHLIGHT_R);
+            ui_draw_rounded_border(renderer, row_rect, 8, UITheme::ACCENT_CYAN);
+            SDL_Rect pill = { row_rect.x + 4, row_rect.y + 4, 4, row_rect.h - 8 };
+            ui_draw_rounded_box(renderer, pill, 2, UITheme::ACCENT_GOLD);
+        }
 
         draw_string(renderer, label, x + 20, y + (h - 16) / 2, 1, UITheme::ACCENT_GOLD);
 
@@ -246,7 +373,7 @@ inline void ui_draw_menu_row(SDL_Renderer* renderer, int x, int y, int w, int h,
         } else if (is_arrow) {
             draw_string(renderer, "❯", opt_x, y + (h - 16) / 2, 1, UITheme::ACCENT_CYAN);
             if (!val_or_desc.empty()) {
-                draw_string(renderer, val_or_desc, opt_x + 22, y + (h - 16) / 2, 1, UITheme::ACCENT_CYAN);
+                draw_string(renderer, val_or_desc, opt_x , y + (h - 16) / 2, 1, UITheme::ACCENT_CYAN);
             }
         } else {
             draw_string(renderer, "< " + val_or_desc + " >", opt_x, y + (h - 16) / 2, 1, UITheme::ACCENT_CYAN);

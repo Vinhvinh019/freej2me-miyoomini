@@ -63,6 +63,8 @@ struct DeviceConfig {
     InputType input_type;
     KeyMap key_map;
     HatMap hat_map;
+    const char* java_max_heap = "-Xmx512m";
+    const char* java_min_heap = "-Xms32m";
 };
 
 #endif // DEVICE_CONFIG_H

@@ -212,6 +212,16 @@ inline void free_ttf_font() {
 }
 #endif
 
+inline void utf8_pop_back(std::string& s) {
+    if (s.empty()) return;
+    while (!s.empty() && ((unsigned char)s.back() & 0xC0) == 0x80) {
+        s.pop_back();
+    }
+    if (!s.empty()) {
+        s.pop_back();
+    }
+}
+
 inline void draw_string(SDL_Renderer* renderer, const std::string& str, int x, int y, int scale, SDL_Color color) {
     if (str.empty()) return;
 
@@ -228,30 +238,41 @@ inline void draw_string(SDL_Renderer* renderer, const std::string& str, int x, i
         TTF_Font* font = g_ttf_fonts[font_idx];
         int ptsize = TTF_FONT_SIZES[font_idx];
 
-        CachedTextKey key{ str, ptsize, color.r, color.g, color.b, color.a };
-        auto it = g_ttf_cache.find(key);
-        if (it == g_ttf_cache.end()) {
-            SDL_Surface* surf = TTF_RenderUTF8_Blended(font, str.c_str(), color);
-            if (surf) {
-                SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surf);
-                int w = surf->w;
-                int h = surf->h;
-                SDL_FreeSurface(surf);
+        if (font) {
+            CachedTextKey key{ str, ptsize, color.r, color.g, color.b, color.a };
+            auto it = g_ttf_cache.find(key);
+            if (it == g_ttf_cache.end()) {
+                if (g_ttf_cache.size() >= 128) {
+                    auto it_del = g_ttf_cache.begin();
+                    for (int i = 0; i < 48 && it_del != g_ttf_cache.end(); i++) {
+                        if (it_del->second.texture) {
+                            SDL_DestroyTexture(it_del->second.texture);
+                        }
+                        it_del = g_ttf_cache.erase(it_del);
+                    }
+                }
+                SDL_Surface* surf = TTF_RenderUTF8_Blended(font, str.c_str(), color);
+                if (surf) {
+                    SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surf);
+                    int w = surf->w;
+                    int h = surf->h;
+                    SDL_FreeSurface(surf);
 
-                if (tex) {
-                    CachedTextValue val{ tex, w, h };
-                    g_ttf_cache[key] = val;
-                    it = g_ttf_cache.find(key);
+                    if (tex) {
+                        CachedTextValue val{ tex, w, h };
+                        g_ttf_cache[key] = val;
+                        it = g_ttf_cache.find(key);
+                    }
                 }
             }
-        }
 
-        if (it != g_ttf_cache.end() && it->second.texture) {
-            int expected_h = 8 * scale;
-            int render_y = y + (expected_h - it->second.height) / 2;
-            SDL_Rect dest = { x, render_y, it->second.width, it->second.height };
-            SDL_RenderCopy(renderer, it->second.texture, NULL, &dest);
-            return;
+            if (it != g_ttf_cache.end() && it->second.texture) {
+                int expected_h = 8 * scale;
+                int render_y = y + (expected_h - it->second.height) / 2;
+                SDL_Rect dest = { x, render_y, it->second.width, it->second.height };
+                SDL_RenderCopy(renderer, it->second.texture, NULL, &dest);
+                return;
+            }
         }
     }
 #endif

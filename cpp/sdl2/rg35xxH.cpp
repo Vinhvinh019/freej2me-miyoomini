@@ -19,6 +19,8 @@ int main(int argc, char* argv[]) {
         .key_1 = 7, .key_3 = 8, .key_7 = 13, .key_9 = 14, .key_0 = 4
     };
     config.hat_map = { 0x11, 0x12, 0x13, 0x14 };
+    config.java_max_heap = "-Xmx512m"; // RG35XX H has 1GB RAM -> Allocate 512MB Max Heap
+    config.java_min_heap = "-Xms32m";
 
     return sdl2_core_main(argc, argv, config);
 }
