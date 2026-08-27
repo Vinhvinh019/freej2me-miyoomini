@@ -400,7 +400,7 @@ public class Mobile {
 			}
 			pw.println(sbRes.toString());
 
-			// Line 7: Preset Rotations of all sessions (rot0_0,rot0_1,...|rot1_0,rot1_1,...)
+			// Line 7: Preset Rotations of all sessions (global per resolution)
 			StringBuilder sbRot = new StringBuilder();
 			for (int i = 0; i < sessions.size(); i++) {
 				if (i > 0)
@@ -411,19 +411,38 @@ public class Mobile {
 					int pw_preset = org.recompile.freej2me.Anbu.RESOLUTION_PRESETS[r][0];
 					int ph_preset = org.recompile.freej2me.Anbu.RESOLUTION_PRESETS[r][1];
 					int rot = 0;
-					if (sessions.get(i).platform != null && sessions.get(i).platform.config != null) {
-						try {
-							rot = Integer.parseInt(sessions.get(i).platform.config.settings.getOrDefault("rotation_" + pw_preset + "x" + ph_preset, "0"));
-						} catch (Throwable ignored) {}
-					}
+					try {
+						rot = Integer.parseInt(org.recompile.freej2me.SDLConfig.getGlobal("rotation_" + pw_preset + "x" + ph_preset, "0"));
+					} catch (Throwable ignored) {}
 					sbRot.append(rot);
 				}
 			}
 			pw.println(sbRot.toString());
+
+			// Line 8: Preset Scale Qualities of all sessions (global per resolution)
+			StringBuilder sbSq = new StringBuilder();
+			for (int i = 0; i < sessions.size(); i++) {
+				if (i > 0)
+					sbSq.append("|");
+				for (int r = 0; r < org.recompile.freej2me.Anbu.RESOLUTION_PRESETS.length; r++) {
+					if (r > 0)
+						sbSq.append(",");
+					int pw_preset = org.recompile.freej2me.Anbu.RESOLUTION_PRESETS[r][0];
+					int ph_preset = org.recompile.freej2me.Anbu.RESOLUTION_PRESETS[r][1];
+					int sq = 0;
+					try {
+						sq = Integer.parseInt(org.recompile.freej2me.SDLConfig.getGlobal(
+								"scaleQuality_" + pw_preset + "x" + ph_preset,
+								org.recompile.freej2me.SDLConfig.getGlobal("scaleQuality", "0")));
+					} catch (Throwable ignored) {}
+					sbSq.append(sq);
+				}
+			}
+			pw.println(sbSq.toString());
 			pw.close();
 			System.out.println("[SessionManager] Saved state to freej2me_state.txt. Active=" + activeSessionIndex
 					+ ", Count=" + sessions.size() + ", Speeds=" + sbSpeeds.toString() + ", Res=" + sbRes.toString()
-					+ ", Rot=" + sbRot.toString());
+					+ ", Rot=" + sbRot.toString() + ", Sq=" + sbSq.toString());
 		} catch (Exception e) {
 			e.printStackTrace();
 		}
@@ -638,8 +657,11 @@ public class Mobile {
 
 			if (sessions.isEmpty()) {
 				activeSessionIndex = -1;
-				platform = null;
+				setPlatform(null);
 				display = null;
+				if (org.recompile.freej2me.Anbu.instance != null) {
+					org.recompile.freej2me.Anbu.instance.onSessionSwitched();
+				}
 			} else {
 				if (activeSessionIndex == index) {
 					int nextIdx = Math.min(index, sessions.size() - 1);
@@ -651,6 +673,9 @@ public class Mobile {
 		}
 		saveStateFile();
 	}
+
+	public static String globalRootPath = "/mnt/mmc/ROMS/J2ME";
+	public static Runnable globalPainter = null;
 
 	public static void loadAndSwitchToJar(final String jarPath) {
 
@@ -692,7 +717,10 @@ public class Mobile {
 
 			MobilePlatform newPlatform = new MobilePlatform(width, height);
 			newPlatform.dataPath = platform != null ? platform.dataPath : "./";
-			newPlatform.setPainter(platform.painter);
+			newPlatform.rootPath = (platform != null && platform.rootPath != null && !platform.rootPath.isEmpty()) ? platform.rootPath : globalRootPath;
+			newPlatform.gameFileDir = newPlatform.rootPath;
+			Runnable pnt = (platform != null && platform.painter != null) ? platform.painter : globalPainter;
+			newPlatform.setPainter(pnt);
 
 			// Set the platform as active so the new JAR can load and set its Display
 			Mobile.setPlatform(newPlatform);

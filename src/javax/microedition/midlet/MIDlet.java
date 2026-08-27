@@ -152,8 +152,10 @@ public abstract class MIDlet {
 				org.recompile.freej2me.Anbu.instance.onSessionSwitched();
 			}
 		} else {
-			System.out.println("[notifyDestroyed] No remaining sessions. Shutting down JVM.");
-			SdlMixerManager.shutdown();
+			System.out.println("[notifyDestroyed] No remaining sessions. Closing emulator.");
+			org.recompile.mobile.Mobile.activeSessionIndex = -1;
+			org.recompile.mobile.Mobile.setPlatform(null);
+			org.recompile.mobile.SdlMixerManager.shutdown();
 			System.exit(0);
 		}
 	}

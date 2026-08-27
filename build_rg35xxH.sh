@@ -40,7 +40,8 @@ echo "=== [1/2] Building sdl_interface (RG35XXH) ==="
 cd "$SCRIPT_DIR/cpp/sdl2"
 $CXX -std=c++14 -DHAS_SDL_TTF=1 -O3 rg35xxH.cpp sdl2_core.cpp cJSON.c -o sdl_interface -lSDL2 -lSDL2_ttf -lSDL2_mixer -lEGL -lGLESv1_CM -lGLESv2 -lpthread
 cp -f sdl_interface "$SCRIPT_DIR/sdl_interface"
-echo "[+] Ghi file output: $SCRIPT_DIR/sdl_interface"
+[ -f loading.bmp ] && cp -f loading.bmp "$SCRIPT_DIR/loading.bmp"
+echo "[+] Ghi file output: $SCRIPT_DIR/sdl_interface, loading.bmp"
 
 # 2. Build 3 thư viện phụ nếu trả lời y/Y
 case "$build_libs" in
@@ -91,6 +92,7 @@ case "$copy_choice" in
         echo ""
         echo "=== Sao chép file sang thiết bị ($DEST_IP)... ==="
         FILES_TO_COPY="$SCRIPT_DIR/sdl_interface"
+        [ -f "$SCRIPT_DIR/loading.bmp" ] && FILES_TO_COPY="$FILES_TO_COPY $SCRIPT_DIR/loading.bmp"
         
         # Thêm các file .so nếu vừa build
         case "$build_libs" in
@@ -101,15 +103,50 @@ case "$copy_choice" in
                 ;;
         esac
 
-        if command -v sshpass >/dev/null 2>&1; then
-            sshpass -p "$DEST_PASS" scp $FILES_TO_COPY $DEST_USER@$DEST_IP:$DEST_PATH
-        else
-            echo "[LƯU Ý] Chưa cài sshpass (có thể cài bằng 'sudo apt install sshpass')."
-            echo "Vui lòng nhập mật khẩu '$DEST_PASS' nếu được hỏi bên dưới:"
-            scp $FILES_TO_COPY $DEST_USER@$DEST_IP:$DEST_PATH
-        fi
+        copy_files() {
+            if command -v sshpass >/dev/null 2>&1; then
+                sshpass -p "$DEST_PASS" scp -o ConnectTimeout=5 $FILES_TO_COPY $DEST_USER@$DEST_IP:$DEST_PATH
+                if [ -f "$SCRIPT_DIR/ext-freej2me.sh" ]; then
+                    sshpass -p "$DEST_PASS" scp -o ConnectTimeout=5 "$SCRIPT_DIR/ext-freej2me.sh" $DEST_USER@$DEST_IP:/opt/muos/script/launch/ext-freej2me.sh
+                fi
+            else
+                echo "[LƯU Ý] Chưa cài sshpass (có thể cài bằng 'sudo apt install sshpass')."
+                echo "Vui lòng nhập mật khẩu '$DEST_PASS' nếu được hỏi bên dưới:"
+                scp -o ConnectTimeout=5 $FILES_TO_COPY $DEST_USER@$DEST_IP:$DEST_PATH
+                if [ -f "$SCRIPT_DIR/ext-freej2me.sh" ]; then
+                    scp -o ConnectTimeout=5 "$SCRIPT_DIR/ext-freej2me.sh" $DEST_USER@$DEST_IP:/opt/muos/script/launch/ext-freej2me.sh
+                fi
+            fi
+        }
 
-        echo "[+] Đã sao chép hoàn tất sang $DEST_IP:$DEST_PATH!"
+        attempt=1
+        max_attempts=5
+        while true; do
+            echo "[*] Đang sao chép file sang $DEST_IP (Lần thử $attempt/$max_attempts)..."
+            if copy_files; then
+                echo "[+] Đã sao chép hoàn tất sang $DEST_IP:$DEST_PATH!"
+                break
+            else
+                echo "[!] Sao chép thất bại (Lần $attempt/$max_attempts)."
+                if [ $attempt -lt $max_attempts ]; then
+                    echo "[*] Thử lại sau 5 giây..."
+                    sleep 5
+                    attempt=$((attempt + 1))
+                else
+                    echo ""
+                    read -p "[?] Đã thử $max_attempts lần thất bại. Bạn có muốn tiếp tục thử lại không? [y/N]: " retry_choice
+                    case "$retry_choice" in
+                        [yY][eE][sS]|[yY])
+                            attempt=1
+                            ;;
+                        *)
+                            echo "[-] Đã dừng quá trình sao chép."
+                            break
+                            ;;
+                    esac
+                fi
+            fi
+        done
         ;;
     *)
         echo "[-] Bỏ qua sao chép sang thiết bị."

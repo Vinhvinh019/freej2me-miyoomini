@@ -73,3 +73,31 @@ Trước đây, khi mở Menu hệ thống trong C++:
 ## 4. Nguyên tắc bảo trì
 1. **Không tạo độ trễ chờ đợi I/O**: C++ luôn có sẵn bản sao khung hình gần nhất trong `frame` và `mTexture`. Khi tắt bất kỳ menu hoặc dialog nào, C++ phải chủ động vẽ lại khung hình này ngay.
 2. **Bao phủ toàn diện các loại Displayable**: Đảm bảo cả `Canvas`, `GameCanvas`, và các component `Displayable` UI khác đều có phương thức làm mới dữ liệu hình ảnh.
+
+---
+
+## 5. Kiến trúc Menu C++ 2 Cấp (Hierarchical 2-Level Menu)
+
+Để giao diện gọn gàng, trực quan và không bị quá tải tùy chọn trên màn hình máy cầm tay (3.5 inch 640x480), hệ thống chia cấu trúc Menu thành 2 cấp:
+
+```
+[MENU CHÍNH (Cấp 1)]
+  ├── [Khay Session Switcher] (Thêm game + / Chuyển Session / [X] Đóng game)
+  ├── 1. Tốc độ game          (x0.5 ... x20.0 - Trái/Phải trực tiếp)
+  ├── 2. Hiển thị ➔           (Bấm A / Phải để vào Menu con CẤU HÌNH HIỂN THỊ)
+  ├── 3. Điều khiển ➔         (Bấm A / Phải để vào Menu con CẤU HÌNH ĐIỀU KHIỂN)
+  └── 4. Chạy ẩn dưới nền     (Bật / Tắt - Switch Capsule trực tiếp)
+
+      │
+      ├──> [CẤU HÌNH HIỂN THỊ (Cấp 2 - MENU_LEVEL_DISPLAY)]
+      │      ├── 1. Độ phân giải     (240x320, 320x240, ...)
+      │      ├── 2. Xoay màn hình    (0°, 90°, 180°, 270°)
+      │      ├── 3. Mượt hình ảnh    (Bật / Tắt Linear Filtering)
+      │      └── 4. Hiển thị FPS     (Tắt / Vị trí 1..4)
+      │      └── [B / Select]: Quay lại Menu Chính
+      │
+      └──> [CẤU HÌNH ĐIỀU KHIỂN (Cấp 2 - MENU_LEVEL_CONTROLS)]
+             ├── 1. Thiết lập bàn phím (Bấm A / Start để kích hoạt cấu hình phím)
+             ├── 2. Hiển thị mã phím   (Bật / Tắt)
+             └── [B / Select]: Quay lại Menu Chính
+```

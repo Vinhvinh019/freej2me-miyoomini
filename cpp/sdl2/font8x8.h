@@ -156,8 +156,8 @@ struct CachedTextValue {
 };
 
 static std::map<CachedTextKey, CachedTextValue> g_ttf_cache;
-static TTF_Font* g_ttf_fonts[5] = { nullptr, nullptr, nullptr, nullptr, nullptr }; // index 1..4 -> sizes 8, 16, 24, 32
-const int TTF_FONT_SIZES[5] = { 0, 8, 16, 24, 32 };
+static TTF_Font* g_ttf_fonts[5] = { nullptr, nullptr, nullptr, nullptr, nullptr }; // index 1..4 // TTF Font sizes for scale 1..4 (Minimum font size 16px)
+const int TTF_FONT_SIZES[5] = { 0, 16, 20, 24, 30 };
 static bool g_ttf_initialized = false;
 static bool g_ttf_loaded = false;
 
@@ -284,6 +284,11 @@ inline int get_string_width(SDL_Renderer* renderer, const std::string& str, int 
 inline void draw_string_centered(SDL_Renderer* renderer, const std::string& str, int center_x, int y, int scale, SDL_Color color) {
     int w = get_string_width(renderer, str, scale);
     draw_string(renderer, str, center_x - w / 2, y, scale, color);
+}
+
+inline void draw_string_right(SDL_Renderer* renderer, const std::string& str, int right_x, int y, int scale, SDL_Color color) {
+    int w = get_string_width(renderer, str, scale);
+    draw_string(renderer, str, right_x - w, y, scale, color);
 }
 
 #endif // FONT8X8_H

@@ -1,5 +1,0 @@
-0
-2
-Ninjat|Ba Vuong Cung
-/mnt/d/GitHub/freej2me-miyoomini/test/
-1.0

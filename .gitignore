@@ -8,3 +8,5 @@ build/
 freej2me_state.txt
 sdl_interface
 crash.log
+*.so
+*.o

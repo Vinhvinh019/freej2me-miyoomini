@@ -27,7 +27,8 @@ echo "=== [1/2] Building sdl_interface (x86) ==="
 cd "$SCRIPT_DIR/cpp/sdl2"
 $CXX -std=c++14 -DHAS_SDL_TTF=1 -O3 rg35xxH.cpp sdl2_core.cpp cJSON.c -o sdl_interface -lSDL2 -lSDL2_ttf -lpthread
 cp -f sdl_interface "$SCRIPT_DIR/sdl_interface"
-echo "[+] Ghi file output: $SCRIPT_DIR/sdl_interface"
+[ -f loading.bmp ] && cp -f loading.bmp "$SCRIPT_DIR/loading.bmp"
+echo "[+] Ghi file output: $SCRIPT_DIR/sdl_interface, loading.bmp"
 
 # 2. Build 3 thư viện phụ nếu trả lời y/Y
 case "$build_libs" in

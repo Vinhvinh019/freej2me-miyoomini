@@ -44,7 +44,7 @@ public class MyProducer {
 
 		ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
 		ClassVisitor cv = new MyClassVisitor(cw);
-		cr.accept(cv, ClassReader.SKIP_DEBUG);
+		cr.accept(cv, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
 
 		return cw.toByteArray();
 	}

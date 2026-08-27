@@ -549,6 +549,7 @@ void drawFrame(unsigned char *frame, SDL_Texture *mTexture,size_t pitch, SDL_Rec
 
 	//last_time = SDL_GetTicks();
 
+	SDL_SetRenderDrawColor(mRenderer, 0, 0, 0, 255);
 	SDL_RenderClear(mRenderer);
 	//SDL_RenderCopy(mRenderer, mBackground, NULL, NULL);
 	

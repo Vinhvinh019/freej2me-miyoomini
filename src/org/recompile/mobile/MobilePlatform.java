@@ -230,6 +230,9 @@ public class MobilePlatform {
 
 	public void setPainter(Runnable r) {
 		painter = r;
+		if (r != null) {
+			Mobile.globalPainter = r;
+		}
 	}
 
 	public void keyPressed(final int keycode) {

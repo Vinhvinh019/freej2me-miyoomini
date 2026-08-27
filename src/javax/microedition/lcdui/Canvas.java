@@ -285,7 +285,7 @@ public abstract class Canvas extends Displayable {
 				if (cy + ch > platformImage.height)
 					ch = platformImage.height - cy;
 
-				if (cw > 0 && ch > 0) {
+				if (cw > 0 && ch > 0 && Mobile.getPlatform() != null) {
 					Mobile.getPlatform().repaint(platformImage, cx, cy, cw, ch);
 				}
 			}

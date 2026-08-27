@@ -599,6 +599,7 @@ public class MIDletLoader extends URLClassLoader {
 			return defineClass(name, code, 0, code.length);
 		} catch (Exception e) {
 			System.out.println("Error Adapting Class " + name);
+			e.printStackTrace();
 			return null;
 		}
 

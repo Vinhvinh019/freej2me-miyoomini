@@ -21,6 +21,9 @@ public class CrashLogger {
 	}
 
 	public static synchronized void log(String source, String message, Throwable t) {
+		if (t instanceof ThreadDeath) {
+			return;
+		}
 		try {
 			String timestamp = DATE_FORMAT.format(new Date());
 			StringBuilder sb = new StringBuilder();

@@ -17,8 +17,6 @@
 package org.recompile.freej2me;
 
 import java.util.HashMap;
-
-
 import java.io.File;
 import java.io.BufferedReader;
 import java.io.FileReader;
@@ -32,16 +30,14 @@ import org.recompile.mobile.Mobile;
 
 public class SDLConfig
 {
-
 	private int width;
 	private int height;
-
 
 	private File file;
 	private String configPath = "";
 	private String configFile = "";
 
-
+	public static final HashMap<String, String> globalSettings = new HashMap<String, String>();
 
 	public HashMap<String, String> settings = new HashMap<String, String>(6);
 
@@ -56,101 +52,27 @@ public class SDLConfig
 		}
 	}
 
-	public void init(String appname)
+	public static synchronized void loadGlobalConfig()
 	{
 		String dp = (Mobile.getPlatform() != null && Mobile.getPlatform().dataPath != null) ? Mobile.getPlatform().dataPath : "./";
-		configPath = dp + "./config/"+appname;
-		configFile = configPath + "/game.conf";
-		// Load Config //
-		try
-		{
-			Files.createDirectories(Paths.get(configPath));
-		}
-		catch (Exception e)
-		{
-			System.out.println("Problem Creating Config Path "+configPath);
-			System.out.println(e.getMessage());
-		}
-
-		try // Check Config File
-		{
-			file = new File(configFile);
-			if(!file.exists())
-			{
-				file.createNewFile();
-				settings.put("width", ""+width);
-				settings.put("height", ""+height);
-				settings.put("sound", "100");
-				settings.put("phone", "p");
-				settings.put("fps", "60");
-				saveConfig();
-			}
-		}
-		catch (Exception e)
-		{
-			System.out.println("Problem Opening Config "+configFile);
-			System.out.println(e.getMessage());
-		}
-
-		try // Read Records
-		{
-			BufferedReader reader = new BufferedReader(new FileReader(file));
-			String line;
-			String[] parts;
-			while((line = reader.readLine())!=null)
-			{
-				parts = line.split(":");
-				if(parts.length==2)
-				{
-					parts[0] = parts[0].trim();
-					parts[1] = parts[1].trim();
-					if(parts[0]!="" && parts[1]!="")
-					{
-						settings.put(parts[0], parts[1]);
-					}
-				}
-			}
-			reader.close();
-			if(!settings.containsKey("width")) { settings.put("width", ""+width); }
-			if(!settings.containsKey("height")) { settings.put("height", ""+height); }
-			if(!settings.containsKey("sound")) { settings.put("sound", "100"); }
-			if(!settings.containsKey("phone")) { settings.put("phone", "p"); }
-			if(!settings.containsKey("fps")) { settings.put("fps", "60"); }
-
-			int w = Integer.parseInt(settings.get("width"));
-			int h = Integer.parseInt(settings.get("height"));
-			if(width!=w || height!=h)
-			{
-				width = w;
-				height = h;
-			}
-		}
-		catch (Exception e)
-		{
-			System.out.println("Problem Reading Config: "+configFile);
-			System.out.println(e.getMessage());
-		}
-
-		// Read Global Config
-		String globalConfigFile = Mobile.getPlatform().dataPath + "./config/global.conf";
+		String globalConfigFile = dp + "./config/global.conf";
 		try
 		{
 			File gfile = new File(globalConfigFile);
-			if(gfile.exists())
+			if (gfile.exists())
 			{
 				BufferedReader reader = new BufferedReader(new FileReader(gfile));
 				String line;
-				String[] parts;
-				while((line = reader.readLine())!=null)
+				while ((line = reader.readLine()) != null)
 				{
-					parts = line.split(":");
-					if(parts.length==2)
+					String[] parts = line.split(":");
+					if (parts.length == 2)
 					{
-						parts[0] = parts[0].trim();
-						parts[1] = parts[1].trim();
-						if(parts[0]!="" && parts[1]!="")
+						String k = parts[0].trim();
+						String v = parts[1].trim();
+						if (!k.isEmpty() && !v.isEmpty())
 						{
-							settings.put(parts[0], parts[1]);
+							globalSettings.put(k, v);
 						}
 					}
 				}
@@ -159,52 +81,185 @@ public class SDLConfig
 		}
 		catch (Exception e)
 		{
-			System.out.println("Problem Reading Global Config: "+globalConfigFile);
+			System.out.println("Problem Reading Global Config: " + globalConfigFile);
+			System.out.println(e.getMessage());
+		}
+	}
+
+	public static synchronized void saveGlobalConfig()
+	{
+		String dp = (Mobile.getPlatform() != null && Mobile.getPlatform().dataPath != null) ? Mobile.getPlatform().dataPath : "./";
+		String globalConfigFile = dp + "./config/global.conf";
+		try
+		{
+			File gfile = new File(globalConfigFile);
+			if (gfile.getParentFile() != null)
+			{
+				gfile.getParentFile().mkdirs();
+			}
+			FileOutputStream gfout = new FileOutputStream(globalConfigFile);
+			BufferedWriter gwriter = new BufferedWriter(new OutputStreamWriter(gfout));
+			for (String key : globalSettings.keySet())
+			{
+				gwriter.write(key + ":" + globalSettings.get(key) + "\n");
+			}
+			gwriter.close();
+		}
+		catch (Exception e)
+		{
+			System.out.println("Problem Saving Global Config: " + globalConfigFile);
+			System.out.println(e.getMessage());
+		}
+	}
+
+	public static synchronized String getGlobal(String key, String def)
+	{
+		if (globalSettings.isEmpty())
+		{
+			loadGlobalConfig();
+		}
+		return globalSettings.getOrDefault(key, def);
+	}
+
+	public static synchronized void setGlobal(String key, String val)
+	{
+		if (globalSettings.isEmpty())
+		{
+			loadGlobalConfig();
+		}
+		globalSettings.put(key, val);
+		saveGlobalConfig();
+		// Sync to all running sessions
+		for (int i = 0; i < Mobile.sessions.size(); i++)
+		{
+			if (Mobile.sessions.get(i).platform != null && Mobile.sessions.get(i).platform.config != null)
+			{
+				Mobile.sessions.get(i).platform.config.settings.put(key, val);
+			}
+		}
+	}
+
+	public static boolean isGlobalKey(String key)
+	{
+		return key.equals("showFpsPosition") || key.equals("scaleQuality") || key.equals("runInBackground")
+				|| key.startsWith("rotation_") || key.startsWith("scaleQuality_");
+	}
+
+	public void init(String appname)
+	{
+		loadGlobalConfig();
+		// Copy global settings to local instance
+		settings.putAll(globalSettings);
+
+		String dp = (Mobile.getPlatform() != null && Mobile.getPlatform().dataPath != null) ? Mobile.getPlatform().dataPath : "./";
+		configPath = dp + "./config/" + appname;
+		configFile = configPath + "/game.conf";
+		// Load Config //
+		try
+		{
+			Files.createDirectories(Paths.get(configPath));
+		}
+		catch (Exception e)
+		{
+			System.out.println("Problem Creating Config Path " + configPath);
 			System.out.println(e.getMessage());
 		}
 
+		try // Check Config File
+		{
+			file = new File(configFile);
+			if (!file.exists())
+			{
+				file.createNewFile();
+				settings.put("width", "" + width);
+				settings.put("height", "" + height);
+				settings.put("sound", "100");
+				settings.put("phone", "p");
+				settings.put("fps", "60");
+				saveGameConfigOnly();
+			}
+		}
+		catch (Exception e)
+		{
+			System.out.println("Problem Opening Config " + configFile);
+			System.out.println(e.getMessage());
+		}
+
+		try // Read Records
+		{
+			BufferedReader reader = new BufferedReader(new FileReader(file));
+			String line;
+			while ((line = reader.readLine()) != null)
+			{
+				String[] parts = line.split(":");
+				if (parts.length == 2)
+				{
+					String k = parts[0].trim();
+					String v = parts[1].trim();
+					if (!k.isEmpty() && !v.isEmpty())
+					{
+						settings.put(k, v);
+					}
+				}
+			}
+			reader.close();
+			if (!settings.containsKey("width")) { settings.put("width", "" + width); }
+			if (!settings.containsKey("height")) { settings.put("height", "" + height); }
+			if (!settings.containsKey("sound")) { settings.put("sound", "100"); }
+			if (!settings.containsKey("phone")) { settings.put("phone", "p"); }
+			if (!settings.containsKey("fps")) { settings.put("fps", "60"); }
+
+			int w = Integer.parseInt(settings.get("width"));
+			int h = Integer.parseInt(settings.get("height"));
+			if (width != w || height != h)
+			{
+				width = w;
+				height = h;
+			}
+		}
+		catch (Exception e)
+		{
+			System.out.println("Problem Reading Config: " + configFile);
+			System.out.println(e.getMessage());
+		}
 	}
 
-	public void saveConfig()
+	public void saveGameConfigOnly()
 	{
+		if (file == null) return;
 		try
 		{
-			// Save global settings
-			String globalConfigFile = Mobile.getPlatform().dataPath + "./config/global.conf";
-			FileOutputStream gfout = new FileOutputStream(globalConfigFile);
-			BufferedWriter gwriter = new BufferedWriter(new OutputStreamWriter(gfout));
-			if(settings.containsKey("showFpsPosition"))
-			{
-				gwriter.write("showFpsPosition:" + settings.get("showFpsPosition") + "\n");
-			}
-			if(settings.containsKey("scaleQuality"))
-			{
-				gwriter.write("scaleQuality:" + settings.get("scaleQuality") + "\n");
-			}
-			if(settings.containsKey("runInBackground"))
-			{
-				gwriter.write("runInBackground:" + settings.get("runInBackground") + "\n");
-			}
-			gwriter.close();
-
-			// Save game config
 			FileOutputStream fout = new FileOutputStream(file);
 			BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(fout));
 
 			for (String key : settings.keySet())
 			{
-				if (key.equals("showFpsPosition") || key.equals("scaleQuality") || key.equals("runInBackground"))
+				if (isGlobalKey(key))
 				{
 					continue;
 				}
-				writer.write(key+":"+settings.get(key)+"\n");
+				writer.write(key + ":" + settings.get(key) + "\n");
 			}
 			writer.close();
 		}
 		catch (Exception e)
 		{
-			System.out.println("Problem Saving Config "+configFile);
+			System.out.println("Problem Saving Game Config " + configFile);
 			System.out.println(e.getMessage());
 		}
+	}
+
+	public void saveConfig()
+	{
+		// Sync any global keys from settings into globalSettings
+		for (String key : settings.keySet())
+		{
+			if (isGlobalKey(key))
+			{
+				globalSettings.put(key, settings.get(key));
+			}
+		}
+		saveGlobalConfig();
+		saveGameConfigOnly();
 	}
 }
