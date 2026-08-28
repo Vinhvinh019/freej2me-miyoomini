@@ -67,33 +67,26 @@ public class VirtualKeyboard {
 		if (disp != null) {
 			disp.callSerially(new Runnable() {
 				public void run() {
-					javax.microedition.lcdui.TextField tf = Mobile.getTextField();
 					javax.microedition.lcdui.Displayable current = disp.getCurrent();
+					if (current == null) return;
 
-					if (tf == null && current instanceof javax.microedition.lcdui.Form) {
-						tf = ((javax.microedition.lcdui.Form) current).getFocusedTextField();
+					if (current instanceof javax.microedition.lcdui.Form) {
+						javax.microedition.lcdui.Form form = (javax.microedition.lcdui.Form) current;
+						javax.microedition.lcdui.TextField tf = form.getFocusedTextField();
 						if (tf != null) {
-							Mobile.setTextField(tf);
-						}
-					}
-
-					if (tf != null) {
-						tf.append(c);
-						if (current instanceof javax.microedition.lcdui.Form) {
-							javax.microedition.lcdui.Form form = (javax.microedition.lcdui.Form) current;
+							tf.append(c);
 							if (form.listener != null) {
 								form.listener.itemStateChanged(tf);
 							}
 							form.notifySetCurrent();
 						}
+					} else if (current instanceof javax.microedition.lcdui.TextBox) {
+						((javax.microedition.lcdui.TextBox) current).append(c);
+						current.notifySetCurrent();
 					} else {
-						if (current instanceof javax.microedition.lcdui.TextBox) {
-							((javax.microedition.lcdui.TextBox) current).append(c);
-						} else if (current != null) {
-							current.keyPressed(c);
-							current.keyReleased(c);
-							current.notifySetCurrent();
-						}
+						current.keyPressed(c);
+						current.keyReleased(c);
+						current.notifySetCurrent();
 					}
 				}
 			});
@@ -105,33 +98,26 @@ public class VirtualKeyboard {
 		if (disp != null) {
 			disp.callSerially(new Runnable() {
 				public void run() {
-					javax.microedition.lcdui.TextField tf = Mobile.getTextField();
 					javax.microedition.lcdui.Displayable current = disp.getCurrent();
+					if (current == null) return;
 
-					if (tf == null && current instanceof javax.microedition.lcdui.Form) {
-						tf = ((javax.microedition.lcdui.Form) current).getFocusedTextField();
+					if (current instanceof javax.microedition.lcdui.Form) {
+						javax.microedition.lcdui.Form form = (javax.microedition.lcdui.Form) current;
+						javax.microedition.lcdui.TextField tf = form.getFocusedTextField();
 						if (tf != null) {
-							Mobile.setTextField(tf);
-						}
-					}
-
-					if (tf != null) {
-						tf.delete();
-						if (current instanceof javax.microedition.lcdui.Form) {
-							javax.microedition.lcdui.Form form = (javax.microedition.lcdui.Form) current;
+							tf.delete();
 							if (form.listener != null) {
 								form.listener.itemStateChanged(tf);
 							}
 							form.notifySetCurrent();
 						}
+					} else if (current instanceof javax.microedition.lcdui.TextBox) {
+						((javax.microedition.lcdui.TextBox) current).delete();
+						current.notifySetCurrent();
 					} else {
-						if (current instanceof javax.microedition.lcdui.TextBox) {
-							((javax.microedition.lcdui.TextBox) current).delete();
-						} else if (current != null) {
-							current.keyPressed(8);
-							current.keyReleased(8);
-							current.notifySetCurrent();
-						}
+						current.keyPressed(8);
+						current.keyReleased(8);
+						current.notifySetCurrent();
 					}
 				}
 			});
@@ -149,7 +135,7 @@ public class VirtualKeyboard {
 					if (current instanceof javax.microedition.lcdui.TextBox) {
 						((javax.microedition.lcdui.TextBox) current).keyPressed(
 							org.recompile.mobile.Mobile.NOKIA_SOFT1);
-					} else if (current instanceof javax.microedition.lcdui.Form) {
+					} else if (current != null) {
 						current.notifySetCurrent();
 					}
 				}
@@ -157,3 +143,4 @@ public class VirtualKeyboard {
 		}
 	}
 }
+

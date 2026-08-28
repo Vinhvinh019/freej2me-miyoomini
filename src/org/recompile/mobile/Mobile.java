@@ -535,6 +535,7 @@ public class Mobile {
 		activeSessionIndex = targetIndex;
 
 		// 3. Swap the active references
+		tf = null;
 		setPlatform(target.platform);
 		setDisplay(target.display);
 		javax.microedition.lcdui.Display.display = target.display;

@@ -103,9 +103,10 @@ public class Form extends Screen
 			return;
 		}
 
-		// Check if current focused item is a TextField
 		boolean focusedOnTextField = currentItem >= 0 && currentItem < items.size()
 				&& items.get(currentItem) instanceof TextField;
+		boolean focusedOnChoiceGroup = currentItem >= 0 && currentItem < items.size()
+				&& items.get(currentItem) instanceof ChoiceGroup;
 
 		if (key == Mobile.NOKIA_SOFT3 || key == Mobile.KEY_NUM5) {
 			if (focusedOnTextField) {
@@ -114,17 +115,74 @@ public class Form extends Screen
 					Mobile.setTextField((TextField) items.get(currentItem));
 					org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(true);
 				}
-			} else if (currentItem >= 0 && currentItem < items.size() && items.get(currentItem) instanceof ChoiceGroup) {
+			} else if (focusedOnChoiceGroup) {
 				ChoiceGroup cg = (ChoiceGroup) items.get(currentItem);
-				int next = (cg.getSelectedIndex() + 1) % cg.size();
-				cg.setSelectedIndex(next, true);
-				if (listener != null) { listener.itemStateChanged(cg); }
+				if (cg.size() > 0) {
+					if (cg.getType() == Choice.MULTIPLE) {
+						int fIdx = cg.getFocusedIndex();
+						boolean cur = cg.isSelected(fIdx);
+						cg.setSelectedIndex(fIdx, !cur);
+					} else {
+						int next = (cg.getSelectedIndex() + 1) % cg.size();
+						cg.setSelectedIndex(next, true);
+						cg.setFocusedIndex(next);
+					}
+					if (listener != null) { listener.itemStateChanged(cg); }
+				}
 			} else {
 				if (key == Mobile.NOKIA_SOFT3) { doDefaultCommand(); }
 				else { doDefaultCommand(); }
 			}
 			render();
 			return;
+		}
+
+		if (focusedOnChoiceGroup) {
+			ChoiceGroup cg = (ChoiceGroup) items.get(currentItem);
+			if (cg.getType() == Choice.MULTIPLE) {
+				if (key == Mobile.NOKIA_UP || key == Mobile.KEY_NUM2) {
+					if (cg.getFocusedIndex() > 0) {
+						cg.setFocusedIndex(cg.getFocusedIndex() - 1);
+						render();
+						return;
+					}
+				} else if (key == Mobile.NOKIA_DOWN || key == Mobile.KEY_NUM8) {
+					if (cg.getFocusedIndex() < cg.size() - 1) {
+						cg.setFocusedIndex(cg.getFocusedIndex() + 1);
+						render();
+						return;
+					}
+				} else if (key == Mobile.NOKIA_LEFT || key == Mobile.KEY_NUM4) {
+					cg.setFocusedIndex((cg.getFocusedIndex() - 1 + cg.size()) % cg.size());
+					render();
+					return;
+				} else if (key == Mobile.NOKIA_RIGHT || key == Mobile.KEY_NUM6) {
+					cg.setFocusedIndex((cg.getFocusedIndex() + 1) % cg.size());
+					render();
+					return;
+				}
+			} else {
+				// EXCLUSIVE or POPUP
+				if (key == Mobile.NOKIA_LEFT || key == Mobile.KEY_NUM4) {
+					if (cg.size() > 0) {
+						int prev = (cg.getSelectedIndex() - 1 + cg.size()) % cg.size();
+						cg.setSelectedIndex(prev, true);
+						cg.setFocusedIndex(prev);
+						if (listener != null) { listener.itemStateChanged(cg); }
+						render();
+						return;
+					}
+				} else if (key == Mobile.NOKIA_RIGHT || key == Mobile.KEY_NUM6) {
+					if (cg.size() > 0) {
+						int next = (cg.getSelectedIndex() + 1) % cg.size();
+						cg.setSelectedIndex(next, true);
+						cg.setFocusedIndex(next);
+						if (listener != null) { listener.itemStateChanged(cg); }
+						render();
+						return;
+					}
+				}
+			}
 		}
 
 		switch(key)

@@ -84,3 +84,14 @@ Khi mục **"[RENAME] <Tên_Mới>.jar"** được tạo:
   - `Lên / Xuống`: Di chuyển chọn trong danh sách.
   - `Phím A / Start`: Thực hiện tác vụ đã chọn (Đổi tên hoặc Chuyển thư mục).
   - `Phím B / Select`: Hủy bỏ.
+
+---
+
+## 5. Quy tắc Xóa Game & Trách nhiệm Đơn nhất (Single Responsibility)
+
+1. **Trách nhiệm xóa file**:
+   - Toàn bộ thao tác xóa file vật lý (`.jar`), boxart (`.bmp`, `.png`) trên thẻ nhớ do **C++ (`execute_delete_game`) quản lý trực tiếp** vì C++ nắm giữ chính xác đường dẫn tuyệt đối của game được chọn.
+2. **Tránh xung đột chỉ số (Index Shift Collision)**:
+   - C++ **KHÔNG gửi lệnh xóa file theo chỉ số mảng (`CMD_DELETE_GAME_FILE`) sang Java**.
+   - Nếu game bị xóa đang chạy trong một session, C++ chỉ gửi lệnh đóng session tương ứng `CMD_CLOSE_GAME_SESSION (0x0E)` sang Java kèm `session_idx` để Java giải phóng tài nguyên mà không can thiệp vào file hệ thống.
+

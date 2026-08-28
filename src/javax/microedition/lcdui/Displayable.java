@@ -222,7 +222,17 @@ public abstract class Displayable {
 							y += 16;
 						}
 						for (int ci = 0; ci < cg.size(); ci++) {
-							String marker = cg.isSelected(ci) ? "(*) " : "(  ) ";
+							String marker;
+							if (cg.getType() == Choice.MULTIPLE) {
+								marker = cg.isSelected(ci) ? "[X] " : "[ ] ";
+							} else {
+								marker = cg.isSelected(ci) ? "(*) " : "( ) ";
+							}
+							if (cg.getFocusedIndex() == ci) {
+								marker = "> " + marker;
+							} else {
+								marker = "  " + marker;
+							}
 							gc.drawString(marker + cg.getString(ci), 10, y, Graphics.LEFT);
 							y += 16;
 						}
@@ -256,7 +266,13 @@ public abstract class Displayable {
 					}
 
 					for (int ci = 0; ci < cg.size(); ci++) {
-						String marker = cg.isSelected(ci) ? "(*) " : "(  ) ";
+						String marker;
+						if (cg.getType() == Choice.MULTIPLE) {
+							marker = cg.isSelected(ci) ? "[X] " : "[ ] ";
+						} else {
+							marker = cg.isSelected(ci) ? "(*) " : "( ) ";
+						}
+						marker = "  " + marker;
 						gc.drawString(marker + cg.getString(ci), 10, y, Graphics.LEFT);
 						y += 16;
 					}

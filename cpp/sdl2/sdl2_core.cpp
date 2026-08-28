@@ -294,13 +294,17 @@ static void vk_poll_state() {
     vk_active = new_active;
 }
 
+static pthread_mutex_t g_pipe_stderr_mutex = PTHREAD_MUTEX_INITIALIZER;
+
 static void sendKbChar(char c) {
     unsigned char bytes[5];
     bytes[0] = 0x30;
     bytes[1] = (unsigned char)c;
     bytes[2] = 0; bytes[3] = 0; bytes[4] = 0;
+    pthread_mutex_lock(&g_pipe_stderr_mutex);
     fwrite(&bytes, sizeof(char), 5, stderr);
     fflush(stderr);
+    pthread_mutex_unlock(&g_pipe_stderr_mutex);
 }
 
 static void sendKbAction(int action) {
@@ -308,8 +312,10 @@ static void sendKbAction(int action) {
     bytes[0] = 0x40;
     bytes[1] = (unsigned char)action;
     bytes[2] = 0; bytes[3] = 0; bytes[4] = 0;
+    pthread_mutex_lock(&g_pipe_stderr_mutex);
     fwrite(&bytes, sizeof(char), 5, stderr);
     fflush(stderr);
+    pthread_mutex_unlock(&g_pipe_stderr_mutex);
 }
 
 #define VK_FONT_W 8
@@ -577,8 +583,10 @@ void sendTouchEvent(int x, int y, bool pressed)
 	bytes[3] = (unsigned char)((y >> 8) & 0xFF);
 	bytes[4] = (unsigned char)(y & 0xFF);
 
+	pthread_mutex_lock(&g_pipe_stderr_mutex);
 	fwrite(bytes, sizeof(unsigned char), 5, stderr);
 	fflush(stderr);
+	pthread_mutex_unlock(&g_pipe_stderr_mutex);
 }
 
 void sendKey(int key, bool pressed)
@@ -603,8 +611,10 @@ void sendKey(int key, bool pressed)
 		bytes[4] = (char) (key & 0xFF);
 	}
 	
+	pthread_mutex_lock(&g_pipe_stderr_mutex);
 	fwrite(&bytes, sizeof(char), 5, stderr);
 	fflush(stderr);
+	pthread_mutex_unlock(&g_pipe_stderr_mutex);
 }
 
 void sendCommandToJava(unsigned char cmd_id, int value)
@@ -616,8 +626,10 @@ void sendCommandToJava(unsigned char cmd_id, int value)
 	bytes[3] = (unsigned char) (value >> 8 & 0xFF);
 	bytes[4] = (unsigned char) (value & 0xFF);
 	
+	pthread_mutex_lock(&g_pipe_stderr_mutex);
 	fwrite(&bytes, sizeof(char), 5, stderr);
 	fflush(stderr);
+	pthread_mutex_unlock(&g_pipe_stderr_mutex);
 }
 
 bool sendQuitEvent()
@@ -1637,7 +1649,6 @@ void execute_move_game() {
 
 void execute_delete_game() {
     if (confirm_target_idx >= 0 && confirm_target_idx < (int)new_game_files.size()) {
-        sendCommandToJava(0x0F, confirm_target_idx);
         std::string filename = new_game_files[confirm_target_idx];
         std::string game_name = new_game_names[confirm_target_idx];
 
@@ -2967,6 +2978,7 @@ void *startCapturing(void *args)
 										}
 										if (!found_sess) {
 											c_sessionNames.push_back(target_name);
+											c_sessionTextures.push_back(nullptr);
 											c_sessionSpeeds.push_back(1.0f);
 											c_sessionResolutions.push_back("240x320");
 											std::vector<int> rots(NUM_RESOLUTION_PRESETS, 0);
@@ -2982,6 +2994,18 @@ void *startCapturing(void *args)
 											orig_sessionSpeeds = c_sessionSpeeds;
 											orig_sessionResolutions = c_sessionResolutions;
 											orig_sessionIndex = c_sessionIndex;
+
+											std::string src_dir = c_rootPath;
+											if (src_dir.empty()) src_dir = "/mnt/mmc/ROMS/J2ME";
+											while (src_dir.length() > 1 && (src_dir.back() == '/' || src_dir.back() == '\\')) {
+												src_dir.pop_back();
+											}
+											std::string full_path = src_dir + "/" + new_game_files[selected_new_game_idx];
+											FILE* ft = fopen("/tmp/freej2me_target_jar", "w");
+											if (ft) {
+												fprintf(ft, "%s\n", full_path.c_str());
+												fclose(ft);
+											}
 
 											sendCommandToJava(0x0C, selected_new_game_idx);
 											menu_active = false;
@@ -3456,6 +3480,7 @@ void *startCapturing(void *args)
 										}
 										if (!found_sess) {
 											c_sessionNames.push_back(target_name);
+											c_sessionTextures.push_back(nullptr);
 											c_sessionSpeeds.push_back(1.0f);
 											c_sessionResolutions.push_back("240x320");
 											std::vector<int> rots(NUM_RESOLUTION_PRESETS, 0);
@@ -3471,6 +3496,18 @@ void *startCapturing(void *args)
 											orig_sessionSpeeds = c_sessionSpeeds;
 											orig_sessionResolutions = c_sessionResolutions;
 											orig_sessionIndex = c_sessionIndex;
+
+											std::string src_dir = c_rootPath;
+											if (src_dir.empty()) src_dir = "/mnt/mmc/ROMS/J2ME";
+											while (src_dir.length() > 1 && (src_dir.back() == '/' || src_dir.back() == '\\')) {
+												src_dir.pop_back();
+											}
+											std::string full_path = src_dir + "/" + new_game_files[selected_new_game_idx];
+											FILE* ft = fopen("/tmp/freej2me_target_jar", "w");
+											if (ft) {
+												fprintf(ft, "%s\n", full_path.c_str());
+												fclose(ft);
+											}
 
 											sendCommandToJava(0x0C, selected_new_game_idx);
 											menu_active = false;

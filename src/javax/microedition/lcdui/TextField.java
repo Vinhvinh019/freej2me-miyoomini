@@ -43,13 +43,14 @@ public class TextField extends Item
 	public TextField(String label, String value, int maxSize, int Constraints)
 	{
 		setLabel(label);
-		text = value;
+		text = value != null ? value : "";
 		max = maxSize;
 		constraints = Constraints;
 	}
 
 	void delete(int offset, int length)
 	{
+		if (text == null) text = "";
 		text = text.substring(0, offset) + text.substring(offset+length);
 	}
 
@@ -57,6 +58,7 @@ public class TextField extends Item
 
 	public int getChars(char[] data)
 	{
+		if (text == null) text = "";
 		for(int i=0; i<text.length(); i++)
 		{
 			data[i] = text.charAt(i);
@@ -68,10 +70,11 @@ public class TextField extends Item
 
 	public int getMaxSize() { return max; }
 
-	public String getString() { return text; }
+	public String getString() { return text != null ? text : ""; }
 
 	public void insert(char[] data, int offset, int length, int position)
 	{
+		if (text == null) text = "";
 		StringBuilder out = new StringBuilder();
 		out.append(text, 0, position);
 		out.append(data, offset, length);
@@ -81,15 +84,17 @@ public class TextField extends Item
 
 	public void insert(String src, int position)
 	{
+		if (text == null) text = "";
 		StringBuilder out = new StringBuilder();
 		out.append(text, 0, position);
-		out.append(src);
+		out.append(src != null ? src : "");
 		out.append(text.substring(position));
 		text = out.toString();
 	}
 
 	public void append(char c)
 	{
+		if (text == null) text = "";
 		if(text.length()>=max)
 		{
 			return;
@@ -103,6 +108,7 @@ public class TextField extends Item
 	
 	public void replace(char c)//替换最后一个字符
 	{
+		if (text == null) text = "";
 		StringBuilder out = new StringBuilder(text);
 		if (out.length() > 0) { // 检查长度避免空指针异常
 			out.setCharAt(out.length() - 1, c); 
@@ -116,6 +122,7 @@ public class TextField extends Item
 	
 	public void delete()
 	{
+		if (text == null) text = "";
 		StringBuilder out = new StringBuilder(text);
 		if (out.length() > 0) { // 检查长度避免空指针异常
 			out.delete(out.length() - 1, out.length()); // 删除最后一个字符
@@ -136,8 +143,8 @@ public class TextField extends Item
 
 	public int setMaxSize(int maxSize) { max = maxSize; return max; }
 
-	public void setString(String value) { text = value; }
+	public void setString(String value) { text = value != null ? value : ""; }
 
-	public int size() { return text.length(); }
+	public int size() { return text != null ? text.length() : 0; }
 
 }

@@ -85,3 +85,12 @@ Tài liệu này mô tả chi tiết kiến trúc luồng dữ liệu input từ
 - Trong `MobilePlatform.flushGraphics()` và `MobilePlatform.repaint()`:
   - Nếu `this != Mobile.getActivePlatform()`: Luồng gọi sẽ tạm dừng `Thread.sleep(50)` (giới hạn tối đa 20 FPS) và không kích hoạt `painter.run()`.
 - Nhờ đó, game chạy ngầm vừa tiếp tục duy trì trạng thái logic nhẹ nhàng, vừa không tiêu tốn CPU/băng thông đồ họa của hệ thống.
+
+### e. Điều phối Bàn phím ảo trong Đa phiên (Virtual Keyboard & Multi-session)
+- `VirtualKeyboard.java` lấy trực tiếp `Display` và `Displayable` của game đang active (`Mobile.getActiveDisplay().getCurrent()`).
+- Phân loại trực tiếp loại màn hình đang active để điều phối:
+  - **`Form`**: Lấy `TextField` đang focus trực tiếp từ chính instance `Form` (`form.getFocusedTextField()`), không dùng biến tĩnh toàn cục `Mobile.tf` để tránh tình trạng ký tự bị gõ nhầm vào game chạy ngầm.
+  - **`TextBox`**: Thêm/xóa ký tự trực tiếp trên `TextBox` và gọi `notifySetCurrent()`.
+  - **`Canvas` / Màn hình tùy chỉnh**: Gửi sự kiện `keyPressed(c)` và `keyReleased(c)` trực tiếp tới màn hình `Canvas` của phiên đang hoạt động.
+- Khi chuyển đổi phiên (`Mobile.switchToSession`), reset con trỏ `tf = null` để đảm bảo cô lập 100% giữa các game.
+

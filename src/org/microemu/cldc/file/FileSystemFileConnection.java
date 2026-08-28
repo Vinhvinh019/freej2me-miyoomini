@@ -62,9 +62,9 @@ public class FileSystemFileConnection implements FileConnection {
 
 	private static final char DIR_SEP = '/';
 	private static final String DIR_SEP_STR = "/";
-	//直接指定d:/为根路径
+	// 直接指定d:/为根路径
 	private static final String[] FC_ROOTS = {
-			"mnt/",
+			"mnt/", "C:/Data/",
 			"roms/",
 			"0:/",
 			"1:/",
@@ -89,7 +89,8 @@ public class FileSystemFileConnection implements FileConnection {
 		String spec = url.substring(7).replace('\\', '/');
 		try {
 			spec = java.net.URLDecoder.decode(spec, "UTF-8");
-		} catch (Exception ignored) {}
+		} catch (Exception ignored) {
+		}
 
 		while (spec.startsWith("/")) {
 			spec = spec.substring(1);
@@ -139,10 +140,12 @@ public class FileSystemFileConnection implements FileConnection {
 	}
 
 	private String getFsRoot() {
-		if (Mobile.getPlatform() != null && Mobile.getPlatform().rootPath != null && !Mobile.getPlatform().rootPath.isEmpty()) {
+		if (Mobile.getPlatform() != null && Mobile.getPlatform().rootPath != null
+				&& !Mobile.getPlatform().rootPath.isEmpty()) {
 			return Mobile.getPlatform().rootPath;
 		}
-		if (javax.microedition.midlet.MIDlet.gameFileDir != null && !javax.microedition.midlet.MIDlet.gameFileDir.isEmpty()) {
+		if (javax.microedition.midlet.MIDlet.gameFileDir != null
+				&& !javax.microedition.midlet.MIDlet.gameFileDir.isEmpty()) {
 			return javax.microedition.midlet.MIDlet.gameFileDir;
 		}
 		return "./";
@@ -157,15 +160,16 @@ public class FileSystemFileConnection implements FileConnection {
 				return root;
 		}
 		int separator = path.indexOf(DIR_SEP);
-		if (separator == -1) return null;
-	    System.out.println(TAG+": getRoot: unknown root in path: " + path);
+		if (separator == -1)
+			return null;
+		System.out.println(TAG + ": getRoot: unknown root in path: " + path);
 		return path.substring(0, separator + 1);
 	}
 
 	static Enumeration<String> listRoots() {
 		Vector<String> list = new Vector<>();
 		list.add(FC_ROOTS[0]);
-		//list.add(FC_ROOTS[1]);
+		// list.add(FC_ROOTS[1]);
 		return list.elements();
 	}
 
@@ -263,7 +267,8 @@ public class FileSystemFileConnection implements FileConnection {
 	@Override
 	public long fileSize() throws IOException {
 		throwClosed();
-		if (!file.isFile()) throw new IOException();
+		if (!file.isFile())
+			throw new IOException();
 		return file.length();
 	}
 
@@ -293,11 +298,13 @@ public class FileSystemFileConnection implements FileConnection {
 		}
 	}
 
-	/* public Uri getURI() {
-		Context context = ContextHolder.getAppContext();
-		return FileProvider.getUriForFile(context,
-				context.getApplicationContext().getPackageName() + ".provider", file);
-	} */
+	/*
+	 * public Uri getURI() {
+	 * Context context = ContextHolder.getAppContext();
+	 * return FileProvider.getUriForFile(context,
+	 * context.getApplicationContext().getPackageName() + ".provider", file);
+	 * }
+	 */
 
 	@Override
 	public boolean isDirectory() {
@@ -352,7 +359,8 @@ public class FileSystemFileConnection implements FileConnection {
 		} else {
 			filenameFilter = new FilenameFilter() {
 				/* convert simple search pattern to regexp */
-				private final Pattern pattern = Pattern.compile(filter.replaceAll("\\.", "\\\\.").replaceAll("\\*", ".*"));
+				private final Pattern pattern = Pattern
+						.compile(filter.replaceAll("\\.", "\\\\.").replaceAll("\\*", ".*"));
 
 				@Override
 				public boolean accept(File dir, String name) {
@@ -434,7 +442,8 @@ public class FileSystemFileConnection implements FileConnection {
 			parent.mkdirs();
 		}
 
-		// TODO: 14.12.2020 unclear: should the existing file be truncated if the write hasn't reached the end
+		// TODO: 14.12.2020 unclear: should the existing file be truncated if the write
+		// hasn't reached the end
 		this.openedOutputStream = new FileOutputStream(file, false) {
 			@Override
 			public void close() throws IOException {

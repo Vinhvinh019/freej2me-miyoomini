@@ -31,6 +31,10 @@ public class List extends Screen implements Choice
 
 	private int type;
 
+	private ArrayList<Boolean> selectedStates = new ArrayList<Boolean>();
+
+	public int getType() { return type; }
+
 	public List(String title, int listType)
 	{
 		setTitle(title);
@@ -46,15 +50,22 @@ public class List extends Screen implements Choice
 		setTitle(title);
 		type = listType;
 
-		for(int i=0; i<stringElements.length; i++)
-		{
-			if(imageElements!=null)
+		if (stringElements != null) {
+			for(int i=0; i<stringElements.length; i++)
 			{
-				items.add(new ImageItem(stringElements[i], imageElements[i], 0, stringElements[i]));
-			}	
-			else
-			{
-				items.add(new StringItem(stringElements[i], stringElements[i]));
+				if(imageElements!=null && i < imageElements.length && imageElements[i] != null)
+				{
+					items.add(new ImageItem(stringElements[i], imageElements[i], 0, stringElements[i]));
+				}	
+				else
+				{
+					items.add(new StringItem(stringElements[i], stringElements[i]));
+				}
+				if (type == Choice.MULTIPLE) {
+					selectedStates.add(false);
+				} else {
+					selectedStates.add(selectedStates.isEmpty());
+				}
 			}
 		}
 
@@ -72,6 +83,11 @@ public class List extends Screen implements Choice
 			{
 				items.add(new StringItem(stringPart, stringPart));
 			}
+			if (type == Choice.MULTIPLE) {
+				selectedStates.add(false);
+			} else {
+				selectedStates.add(selectedStates.isEmpty());
+			}
 			render();
 			return items.size()-1;
 	}
@@ -80,29 +96,61 @@ public class List extends Screen implements Choice
 	{
 		try
 		{
-			items.remove(elementNum);
+			if (elementNum >= 0 && elementNum < items.size()) {
+				items.remove(elementNum);
+				if (elementNum < selectedStates.size()) {
+					selectedStates.remove(elementNum);
+				}
+			}
 		}
 		catch (Exception e) { }
 		render();
 	}
 
-	public void deleteAll() { items.clear(); render(); }
+	public void deleteAll() { items.clear(); selectedStates.clear(); render(); }
 
 	public int getFitPolicy() { return fitPolicy; }
 
 	public Font getFont(int elementNum) { return Font.getDefaultFont(); }
 
-	public Image getImage(int elementNum) { return ((ImageItem)(items.get(elementNum))).getImage(); }
+	public Image getImage(int elementNum) {
+		if (elementNum >= 0 && elementNum < items.size() && items.get(elementNum) instanceof ImageItem) {
+			return ((ImageItem)(items.get(elementNum))).getImage();
+		}
+		return null;
+	}
 	
-	public int getSelectedFlags(boolean[] selectedArray_return) { return 0; }
+	public int getSelectedFlags(boolean[] selectedArray_return) {
+		if (selectedArray_return == null) return 0;
+		int count = 0;
+		for (int i = 0; i < selectedArray_return.length && i < items.size(); i++) {
+			boolean s = isSelected(i);
+			selectedArray_return[i] = s;
+			if (s) count++;
+		}
+		return count;
+	}
 
-	public int getSelectedIndex() { return currentItem; }
+	public int getSelectedIndex() {
+		if (type == Choice.MULTIPLE) {
+			for (int i = 0; i < selectedStates.size(); i++) {
+				if (selectedStates.get(i)) return i;
+			}
+			return -1;
+		}
+		return currentItem;
+	}
 
-	public String getString(int elementNum) { return ((StringItem)(items.get(elementNum))).getText(); }
+	public String getString(int elementNum) {
+		if (elementNum >= 0 && elementNum < items.size() && items.get(elementNum) instanceof StringItem) {
+			return ((StringItem)(items.get(elementNum))).getText();
+		}
+		return "";
+	}
 
 	public void insert(int elementNum, String stringPart, Image imagePart)
 	{
-		if(elementNum<items.size() && elementNum>0)
+		if(elementNum<items.size() && elementNum>=0)
 		{
 			try
 			{
@@ -113,6 +161,11 @@ public class List extends Screen implements Choice
 				else
 				{
 					items.add(elementNum, new StringItem(stringPart, stringPart));
+				}
+				if (type == Choice.MULTIPLE) {
+					selectedStates.add(elementNum, false);
+				} else {
+					selectedStates.add(elementNum, selectedStates.isEmpty());
 				}
 			}
 			catch(Exception e)
@@ -127,19 +180,27 @@ public class List extends Screen implements Choice
 		render();
 	}
 
-	public boolean isSelected(int elementNum) { return elementNum==currentItem; }
-
-	// public void removeCommand(Command cmd) {  }
+	public boolean isSelected(int elementNum) {
+		if (type == Choice.MULTIPLE) {
+			if (elementNum >= 0 && elementNum < selectedStates.size()) {
+				return selectedStates.get(elementNum);
+			}
+			return false;
+		}
+		return elementNum == currentItem;
+	}
 
 	public void set(int elementNum, String stringPart, Image imagePart)
 	{
-		if(imagePart!=null)
-		{
-			items.set(elementNum, new ImageItem(stringPart, imagePart, 0, stringPart));
-		}
-		else
-		{
-			items.set(elementNum, new StringItem(stringPart, stringPart));
+		if (elementNum >= 0 && elementNum < items.size()) {
+			if(imagePart!=null)
+			{
+				items.set(elementNum, new ImageItem(stringPart, imagePart, 0, stringPart));
+			}
+			else
+			{
+				items.set(elementNum, new StringItem(stringPart, stringPart));
+			}
 		}
 	}
 	
@@ -149,24 +210,44 @@ public class List extends Screen implements Choice
 		
 	public void setSelectCommand(Command command) { SELECT_COMMAND = command; }
  
-	public void setSelectedFlags(boolean[] selectedArray) { }
+	public void setSelectedFlags(boolean[] selectedArray) {
+		if (selectedArray == null) return;
+		if (type == Choice.MULTIPLE) {
+			for (int i = 0; i < selectedArray.length && i < items.size(); i++) {
+				while (selectedStates.size() <= i) {
+					selectedStates.add(false);
+				}
+				selectedStates.set(i, selectedArray[i]);
+			}
+		} else {
+			for (int i = 0; i < selectedArray.length && i < items.size(); i++) {
+				if (selectedArray[i]) {
+					setSelectedIndex(i, true);
+					break;
+				}
+			}
+		}
+	}
 
 	public void setSelectedIndex(int elementNum, boolean selected)
 	{
-		if(selected == true)
-		{
-			currentItem = elementNum;
-		}
-		else
-		{
-			currentItem = 0;
+		if (elementNum < 0 || elementNum >= items.size()) return;
+		if (type == Choice.MULTIPLE) {
+			while (selectedStates.size() <= elementNum) {
+				selectedStates.add(false);
+			}
+			selectedStates.set(elementNum, selected);
+		} else {
+			if(selected == true)
+			{
+				currentItem = elementNum;
+				for (int i = 0; i < selectedStates.size(); i++) {
+					selectedStates.set(i, i == elementNum);
+				}
+			}
 		}
 		render();
 	}
-
-	//void setTicker(Ticker ticker)
-	
-	//void setTitle(String s)
 
 	public int size() { return items.size(); }
 
@@ -185,8 +266,13 @@ public class List extends Screen implements Choice
 			case Mobile.NOKIA_DOWN: currentItem++; break;
 			case Mobile.NOKIA_SOFT1: doLeftCommand(); break;
 			case Mobile.NOKIA_SOFT2: doRightCommand(); break;
-			case Mobile.NOKIA_SOFT3: doDefaultCommand(); break;
-			case Mobile.KEY_NUM5: doDefaultCommand(); break;
+			case Mobile.NOKIA_SOFT3:
+			case Mobile.KEY_NUM5:
+				if (type == Choice.MULTIPLE) {
+					setSelectedIndex(currentItem, !isSelected(currentItem));
+				}
+				doDefaultCommand();
+				break;
 		}
 		if (currentItem>=items.size()) { currentItem=0; }
 		if (currentItem<0) { currentItem = items.size()-1; }

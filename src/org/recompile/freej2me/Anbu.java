@@ -855,21 +855,21 @@ public class Anbu {
 	}
 
 	private void loadDefaultKeys() {
-		// Load standard mapping values
+		// Load standard mapping values for handheld gamepad
 		keyMap.put("Up", 0x40000052);
 		keyMap.put("Down", 0x40000051);
 		keyMap.put("Left", 0x40000050);
 		keyMap.put("Right", 0x4000004F);
-		keyMap.put("Num7", 114);
-		keyMap.put("Num1", 100);
-		keyMap.put("Num9", 8);
-		keyMap.put("Num3", 117);
-		keyMap.put("SoftL", 9);
-		keyMap.put("SoftR", 55);
-		keyMap.put("KeyPound", 101);
-		keyMap.put("KeyStar", 51);
-		keyMap.put("OK", 13);
-		keyMap.put("Num0", 49);
+		keyMap.put("OK", 119);        // 'w' -> Button A (Action / OK / Num5)
+		keyMap.put("SoftL", 113);     // 'q' -> Button Y (Softkey Left / Menu)
+		keyMap.put("SoftR", 13);      // '\r' -> Button X (Softkey Right)
+		keyMap.put("Num0", 48);       // '0' -> Button B (Num0 / Back)
+		keyMap.put("KeyStar", 101);   // 'e' -> Select (Key *)
+		keyMap.put("KeyPound", 114);  // 'r' -> Start (Key #)
+		keyMap.put("Num1", 49);       // '1' -> L1
+		keyMap.put("Num3", 51);       // '3' -> R1
+		keyMap.put("Num7", 55);       // '7' -> L2
+		keyMap.put("Num9", 57);       // '9' -> R2
 	}
 
 	private void runKeyConfigWizard() {
@@ -1351,8 +1351,8 @@ public class Anbu {
 			int mobikeyN;
 			boolean press = false;
 
-			try {
-				keyReadLoop: while (!Thread.currentThread().isInterrupted()) {
+			keyReadLoop: while (!Thread.currentThread().isInterrupted()) {
+				try {
 					bin = keys.read();
 					if (bin == -1) {
 						return;
@@ -1510,8 +1510,9 @@ public class Anbu {
 							pressedKeys[mobikeyN] = true;
 						}
 					}
+				} catch (Throwable t) {
+					System.err.println("[Anbu] Error in input loop: " + t.getMessage());
 				}
-			} catch (Exception e) {
 			}
 		}
 	} // sdl
@@ -1773,25 +1774,39 @@ public class Anbu {
 				new Thread(new Runnable() {
 					public void run() {
 						try {
-							String rPath = (Mobile.getPlatform() != null && Mobile.getPlatform().rootPath != null && !Mobile.getPlatform().rootPath.isEmpty()) ? Mobile.getPlatform().rootPath : Mobile.globalRootPath;
-							File dir = new File(rPath);
-							if (!dir.exists()) {
-								dir = new File("./");
+							String targetJar = null;
+							File tfFile = new File("/tmp/freej2me_target_jar");
+							if (tfFile.exists()) {
+								try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(tfFile))) {
+									String line = br.readLine();
+									if (line != null && !line.trim().isEmpty()) {
+										targetJar = line.trim();
+									}
+								} catch (Exception e) {}
+								tfFile.delete();
 							}
-							File[] files = dir.listFiles(new java.io.FilenameFilter() {
-								public boolean accept(File d, String name) {
-									return name.endsWith(".jar");
+							if (targetJar == null || !new File(targetJar).exists()) {
+								String rPath = (Mobile.getPlatform() != null && Mobile.getPlatform().rootPath != null && !Mobile.getPlatform().rootPath.isEmpty()) ? Mobile.getPlatform().rootPath : Mobile.globalRootPath;
+								File dir = new File(rPath);
+								if (!dir.exists()) {
+									dir = new File("./");
 								}
-							});
-							if (files != null && gameIdx >= 0 && gameIdx < files.length) {
-								java.util.Arrays.sort(files, new java.util.Comparator<File>() {
-									public int compare(File f1, File f2) {
-										return f1.getName().compareTo(f2.getName());
+								File[] files = dir.listFiles(new java.io.FilenameFilter() {
+									public boolean accept(File d, String name) {
+										return name.endsWith(".jar");
 									}
 								});
-								String targetJar = files[gameIdx].getAbsolutePath();
-								System.out
-										.println("[Anbu] Launching new game from index " + gameIdx + ": " + targetJar);
+								if (files != null && gameIdx >= 0 && gameIdx < files.length) {
+									java.util.Arrays.sort(files, new java.util.Comparator<File>() {
+										public int compare(File f1, File f2) {
+											return f1.getName().compareTo(f2.getName());
+										}
+									});
+									targetJar = files[gameIdx].getAbsolutePath();
+								}
+							}
+							if (targetJar != null && new File(targetJar).exists()) {
+								System.out.println("[Anbu] Launching new game: " + targetJar);
 								org.recompile.mobile.Mobile.loadAndSwitchToJar(targetJar);
 							}
 						} catch (Exception ex) {
@@ -1843,67 +1858,6 @@ public class Anbu {
 				new Thread(new Runnable() {
 					public void run() {
 						org.recompile.mobile.Mobile.closeSession(sessIdxToClose);
-					}
-				}).start();
-				break;
-
-			case 0x0F: // CMD_DELETE_GAME_FILE
-				final int delGameIdx = value;
-				new Thread(new Runnable() {
-					public void run() {
-						try {
-							String rPath = (Mobile.getPlatform() != null && Mobile.getPlatform().rootPath != null && !Mobile.getPlatform().rootPath.isEmpty()) ? Mobile.getPlatform().rootPath : Mobile.globalRootPath;
-							File dir = new File(rPath);
-							if (!dir.exists())
-								dir = new File("./");
-							File[] files = dir.listFiles(new java.io.FilenameFilter() {
-								public boolean accept(File d, String name) {
-									return name.endsWith(".jar");
-								}
-							});
-							if (files != null && delGameIdx >= 0 && delGameIdx < files.length) {
-								java.util.Arrays.sort(files, new java.util.Comparator<File>() {
-									public int compare(File f1, File f2) {
-										return f1.getName().compareTo(f2.getName());
-									}
-								});
-								File jarToDelete = files[delGameIdx];
-								String targetFilename = jarToDelete.getName();
-
-								// Check if this game is currently running in any session
-								for (int i = 0; i < Mobile.sessions.size(); i++) {
-									String sessFilename = new File(Mobile.sessions.get(i).jarPath).getName();
-									if (sessFilename.equalsIgnoreCase(targetFilename)) {
-										System.out.println(
-												"[Anbu] Game to delete is currently running. Closing session " + i);
-										Mobile.closeSession(i);
-										break;
-									}
-								}
-
-								String baseName = targetFilename;
-								int lastDot = targetFilename.lastIndexOf('.');
-								if (lastDot > 0)
-									baseName = targetFilename.substring(0, lastDot);
-
-								System.out.println("[Anbu] Deleting JAR file: " + jarToDelete.getAbsolutePath());
-								if (jarToDelete.exists())
-									jarToDelete.delete();
-
-								File tmpBmp = new File(
-										"/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + baseName + ".bmp");
-								if (tmpBmp.exists())
-									tmpBmp.delete();
-
-								File boxPng = new File(
-										"/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/" + baseName + ".png");
-								if (boxPng.exists())
-									boxPng.delete();
-							}
-						} catch (Exception ex) {
-							System.err.println("Error deleting game file: " + ex.getMessage());
-							ex.printStackTrace();
-						}
 					}
 				}).start();
 				break;

@@ -236,33 +236,29 @@ public class MobilePlatform {
 	}
 
 	public void keyPressed(final int keycode) {
-		TextField tf = Mobile.getTextField();
-		if (tf != null) {
-			if (keycode == Mobile.KEY_NUM6 || keycode == Mobile.NOKIA_RIGHT)// 替换a-z字符
-			{
-				chr = (chr + 1) % 26;
-				tf.replace((char) (chr + 0x61));
-			} else if (keycode == Mobile.KEY_NUM4 || keycode == Mobile.NOKIA_LEFT)// 替换a-z字符
-			{
-				chr = (chr + 25) % 26;
-				tf.replace((char) (chr + 0x61));
+		Display dispCheck = Mobile.getActiveDisplay();
+		Displayable curDisp = (dispCheck != null) ? dispCheck.getCurrent() : null;
+		if (curDisp instanceof javax.microedition.lcdui.Form) {
+			TextField tf = ((javax.microedition.lcdui.Form) curDisp).getFocusedTextField();
+			if (tf != null) {
+				if (keycode == Mobile.KEY_NUM6 || keycode == Mobile.NOKIA_RIGHT) {
+					chr = (chr + 1) % 26;
+					tf.replace((char) (chr + 0x61));
+				} else if (keycode == Mobile.KEY_NUM4 || keycode == Mobile.NOKIA_LEFT) {
+					chr = (chr + 25) % 26;
+					tf.replace((char) (chr + 0x61));
+				} else if (keycode == Mobile.KEY_NUM3) {
+					numchr = (numchr + 1) % 10;
+					tf.replace((char) (numchr + 0x30));
+				} else if (keycode == Mobile.KEY_NUM1) {
+					numchr = (numchr + 9) % 10;
+					tf.replace((char) (numchr + 0x30));
+				} else if (keycode == Mobile.KEY_STAR) {
+					tf.delete();
+				} else if (keycode == Mobile.KEY_POUND) {
+					tf.append((char) (chr + 0x61));
+				}
 			}
-			if (keycode == Mobile.KEY_NUM3)// 替换0-9字符
-			{
-				numchr = (numchr + 1) % 10;
-				tf.replace((char) (numchr + 0x30));
-			} else if (keycode == Mobile.KEY_NUM1)// 替换0-9字符
-			{
-				numchr = (numchr + 9) % 10;
-				tf.replace((char) (numchr + 0x30));
-			} else if (keycode == Mobile.KEY_STAR)// 按*删除
-			{
-				tf.delete();
-			} else if (keycode == Mobile.KEY_POUND)// 按#添加新字符
-			{
-				tf.append((char) (chr + 0x61));
-			}
-
 		}
 
 		updateKeyState(keycode, 1);

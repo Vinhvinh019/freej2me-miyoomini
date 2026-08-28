@@ -42,8 +42,13 @@ File trạng thái được đọc/ghi đồng bộ giữa Java (`Mobile.saveSta
 - **Dòng 6**: `res0|res1|...` (Độ phân giải riêng của từng game)
 - **Dòng 7**: `rot0_0,rot0_1,...|rot1_0,rot1_1,...` (Góc xoay cho từng preset phân giải của từng game)
 
+### d. Khởi chạy game mới (Exact Path Sync)
+- Khi C++ yêu cầu khởi chạy một game mới từ danh sách ROMs, C++ ghi đường dẫn tuyệt đối chính xác của file JAR vào `/tmp/freej2me_target_jar` trước khi gửi lệnh `CMD_RUN_NEW_GAME (0x0C)`.
+- Java ưu tiên đọc file tín hiệu `/tmp/freej2me_target_jar` để nạp chính xác tệp JAR mục tiêu, loại bỏ 100% rủi ro lệch chỉ số mảng giữa C++ và Java do thứ tự sắp xếp chuỗi Unicode hoặc danh sách file thay đổi.
+
 ---
 
 ## 3. Quy tắc bảo trì & mở rộng
 - Khi xử lý lỗi liên quan đến Session, luôn đảm bảo không làm gián đoạn các game chạy nền khác.
 - Ưu tiên đồng bộ dựa trên tham chiếu đối tượng `platform` thay vì chỉ so khớp chuỗi đường dẫn filename.
+
