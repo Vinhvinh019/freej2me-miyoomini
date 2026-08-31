@@ -44,12 +44,10 @@ public abstract class MIDlet {
 	private boolean destroying = false;
 
 	protected MIDlet() {
-		System.out.println("Create MIDlet");
 	}
 
 	public final int checkPermission(String permission) {
 		// 0 - denied; 1 - allowed; -1 unknown
-		System.out.println("checkPermission: " + permission);
 		return -1;
 	}
 
@@ -106,10 +104,23 @@ public abstract class MIDlet {
 			return;
 		}
 
+		// If this MIDlet is not registered in the active sessions list (e.g., it was already
+		// closed by closeSession() or is an isolated instance), do not remove any other session.
+		if (currentIdx == -1) {
+			System.out.println("[notifyDestroyed] Caller MIDlet not in active sessions list, skipping session removal.");
+			try {
+				destroyApp(true);
+			} catch (Exception e) {
+				System.out.println("[notifyDestroyed] Exception during destroyApp: " + e.getMessage());
+			}
+			destroying = false;
+			return;
+		}
+
 		// If this MIDlet is not the active session (i.e., it is in the background),
 		// we ignore the destroy request to keep it alive in the session history so the
 		// user can return to it.
-		if (currentIdx != org.recompile.mobile.Mobile.activeSessionIndex && currentIdx != -1) {
+		if (currentIdx != org.recompile.mobile.Mobile.activeSessionIndex) {
 			System.out.println("[notifyDestroyed] Ignored destroy request from background session: " + currentIdx);
 			destroying = false;
 			return;
@@ -122,10 +133,11 @@ public abstract class MIDlet {
 			e.printStackTrace();
 		}
 
-		int idxToRemove = (currentIdx != -1) ? currentIdx : org.recompile.mobile.Mobile.activeSessionIndex;
+		int idxToRemove = currentIdx;
 		if (idxToRemove >= 0 && idxToRemove < org.recompile.mobile.Mobile.sessions.size()) {
-			System.out.println("[notifyDestroyed] Removing session at index: " + idxToRemove);
 			org.recompile.mobile.Mobile.GameSession session = org.recompile.mobile.Mobile.sessions.get(idxToRemove);
+			System.out.println("[notifyDestroyed] Removing session at index: " + idxToRemove + " (" + session.appName + ")");
+			org.recompile.freej2me.SessionLogger.log("GAME_DESTROY", "Self", "Game called notifyDestroyed(): " + session.appName + " (Session " + idxToRemove + ")");
 			if (session.loader != null) {
 				session.loader.closeFileSystem();
 			}

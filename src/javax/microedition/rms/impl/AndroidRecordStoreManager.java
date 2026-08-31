@@ -123,6 +123,204 @@ public class AndroidRecordStoreManager implements RecordStoreManager {
 		return stores;
 	}
 
+	public static synchronized boolean backupCurrentSuiteToRmsFile(File targetFile) {
+		try {
+			if (targetFile.getParentFile() != null && !targetFile.getParentFile().exists()) {
+				targetFile.getParentFile().mkdirs();
+			}
+
+			File dataDir = new File(getDataDir());
+			if (!dataDir.exists() || !dataDir.isDirectory()) {
+				Log.w(TAG, "No RMS data directory found to backup: " + dataDir.getPath());
+				// Still create a valid empty RMS backup file
+				try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(targetFile))) {
+					dos.write(new byte[]{ 'R', 'M', 'S', 0 });
+					dos.writeInt(0);
+				}
+				return true;
+			}
+
+			File[] headerFiles = dataDir.listFiles(new java.io.FilenameFilter() {
+				public boolean accept(File dir, String name) {
+					return name.endsWith(RECORD_STORE_HEADER_SUFFIX);
+				}
+			});
+
+			int numStores = (headerFiles != null) ? headerFiles.length : 0;
+			try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(targetFile))) {
+				// 1. Magic
+				dos.write(new byte[]{ 'R', 'M', 'S', 0 });
+				// 2. Store Count
+				dos.writeInt(numStores);
+
+				if (headerFiles != null) {
+					// Sort for deterministic order
+					java.util.Arrays.sort(headerFiles, new java.util.Comparator<File>() {
+						public int compare(File f1, File f2) {
+							return f1.getName().compareTo(f2.getName());
+						}
+					});
+
+					for (File hFile : headerFiles) {
+						String hName = hFile.getName();
+						String storeName = hName.substring(0, hName.length() - RECORD_STORE_HEADER_SUFFIX.length());
+
+						int lastRecordId = 0;
+						try (DataInputStream dis = new DataInputStream(new FileInputStream(hFile))) {
+							RecordStoreImpl rsi = new RecordStoreImpl(null);
+							rsi.readHeader(dis);
+							lastRecordId = rsi.getNumRecords() > 0 ? rsi.getNumRecords() : 1;
+						} catch (Exception e) {
+							Log.e(TAG, "Error reading header: " + hFile, e);
+						}
+
+						// Find all record files for this store
+						final String prefix = storeName + ".";
+						File[] recFiles = dataDir.listFiles(new java.io.FilenameFilter() {
+							public boolean accept(File dir, String name) {
+								return name.startsWith(prefix) && name.endsWith(RECORD_STORE_RECORD_SUFFIX);
+							}
+						});
+
+						java.util.Map<Integer, byte[]> recordsMap = new java.util.TreeMap<>();
+						if (recFiles != null) {
+							for (File rFile : recFiles) {
+								String rName = rFile.getName();
+								try {
+									int pLen = prefix.length();
+									int sLen = RECORD_STORE_RECORD_SUFFIX.length();
+									int recId = Integer.parseInt(rName.substring(pLen, rName.length() - sLen));
+									try (DataInputStream rDis = new DataInputStream(new FileInputStream(rFile))) {
+										int id = rDis.readInt();
+										int tag = rDis.readInt();
+										int len = rDis.readInt();
+										byte[] rData = new byte[len];
+										rDis.readFully(rData);
+										recordsMap.put(recId, rData);
+										if (recId > lastRecordId) {
+											lastRecordId = recId;
+										}
+									}
+								} catch (Exception e) {
+									Log.e(TAG, "Error reading record: " + rFile, e);
+								}
+							}
+						}
+
+						int nextRecordId = Math.max(lastRecordId + 1, recordsMap.size() + 1);
+						dos.writeUTF(storeName);
+						dos.writeInt(nextRecordId);
+
+						for (int id = 1; id < nextRecordId; id++) {
+							byte[] rData = recordsMap.get(id);
+							if (rData == null) {
+								rData = new byte[0];
+							}
+							dos.writeInt(id);
+							dos.writeShort(0x002B);
+							dos.writeInt(rData.length);
+							dos.write(rData);
+						}
+					}
+				}
+			}
+
+			Log.d(TAG, "RMS Backup created successfully at: " + targetFile.getAbsolutePath());
+			return true;
+		} catch (Exception e) {
+			Log.e(TAG, "Failed to backup RMS: " + e.getMessage(), e);
+			return false;
+		}
+	}
+
+	public static synchronized boolean restoreCurrentSuiteFromRmsFile(File backupFile) {
+		try {
+			if (!backupFile.exists() || !backupFile.isFile()) {
+				Log.e(TAG, "Backup file does not exist: " + backupFile.getAbsolutePath());
+				return false;
+			}
+
+			// Clear current suite data first
+			clearCurrentSuiteData();
+
+			File dataDir = new File(getDataDir());
+			if (!dataDir.exists()) {
+				dataDir.mkdirs();
+			}
+
+			try (DataInputStream dis = new DataInputStream(new FileInputStream(backupFile))) {
+				byte[] magic = new byte[4];
+				dis.readFully(magic);
+				if (magic[0] != 'R' || magic[1] != 'M' || magic[2] != 'S' || magic[3] != 0) {
+					Log.e(TAG, "Invalid RMS backup magic header");
+					return false;
+				}
+
+				int numStores = dis.readInt();
+				for (int s = 0; s < numStores; s++) {
+					String storeName = dis.readUTF();
+					int nextRecordId = dis.readInt();
+					int numRecords = Math.max(0, nextRecordId - 1);
+
+					RecordStoreImpl rsi = new RecordStoreImpl(null, storeName);
+
+					for (int r = 0; r < numRecords; r++) {
+						int recId = dis.readInt();
+						short marker = dis.readShort(); // 0x002B
+						int dataLen = dis.readInt();
+						byte[] recData = new byte[dataLen];
+						dis.readFully(recData);
+
+						// Write record file
+						File recFile = new File(dataDir, storeName + "." + recId + RECORD_STORE_RECORD_SUFFIX);
+						try (DataOutputStream rDos = new DataOutputStream(new FileOutputStream(recFile))) {
+							rDos.writeInt(recId);
+							rDos.writeInt(0); // tag
+							rDos.writeInt(dataLen);
+							rDos.write(recData);
+						}
+
+						rsi.records.put(recId, recData);
+					}
+
+					// Write header file
+					File headerFile = new File(dataDir, storeName + RECORD_STORE_HEADER_SUFFIX);
+					try (DataOutputStream hDos = new DataOutputStream(new FileOutputStream(headerFile))) {
+						rsi.writeHeader(hDos);
+					}
+				}
+			}
+
+			// Reset cache
+			suiteRecordStores.remove(getCurrentSuiteName());
+			Log.d(TAG, "RMS Restored successfully from: " + backupFile.getAbsolutePath());
+			return true;
+		} catch (Exception e) {
+			Log.e(TAG, "Failed to restore RMS: " + e.getMessage(), e);
+			return false;
+		}
+	}
+
+	public static synchronized boolean clearCurrentSuiteData() {
+		try {
+			File dataDir = new File(getDataDir());
+			if (dataDir.exists() && dataDir.isDirectory()) {
+				File[] files = dataDir.listFiles();
+				if (files != null) {
+					for (File f : files) {
+						f.delete();
+					}
+				}
+			}
+			suiteRecordStores.remove(getCurrentSuiteName());
+			Log.d(TAG, "RMS Data cleared for suite: " + getCurrentSuiteName());
+			return true;
+		} catch (Exception e) {
+			Log.e(TAG, "Failed to clear RMS data: " + e.getMessage(), e);
+			return false;
+		}
+	}
+
 	@Override
 	public void deleteRecordStore(String recordStoreName) throws RecordStoreException {
 		Map<String, Object> recordStores = getRecordStoresForCurrentSuite();

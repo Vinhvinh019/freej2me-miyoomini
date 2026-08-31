@@ -49,9 +49,12 @@ public class Anbu {
 		}
 
 		System.setOut(System.err);
+		SessionLogger.init();
+		SessionLogger.log("SYS_START", "Runtime", "FreeJ2ME Java runtime started.");
 
 		Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
 			public void uncaughtException(Thread t, Throwable e) {
+				SessionLogger.log("CRASH_ERROR", "Thread-" + t.getName(), "Uncaught exception in thread", e);
 				CrashLogger.log("Uncaught Exception in Thread [" + t.getName() + "]", e);
 			}
 		});
@@ -418,7 +421,8 @@ public class Anbu {
 		Mobile.getPlatform().setPainter(painter);
 		System.out.println("Tệp jar:" + args[0]);
 		if (Mobile.getPlatform().loadJar(args[0])) {
-			// Extract and save MIDlet icon to box art directory asynchronously in background
+			// Extract and save MIDlet icon to box art directory asynchronously in
+			// background
 			final String jarToSave = args[0];
 			final org.recompile.mobile.MIDletLoader loaderToSave = Mobile.getPlatform().loader;
 			iconExecutor.submit(new Runnable() {
@@ -860,16 +864,16 @@ public class Anbu {
 		keyMap.put("Down", 0x40000051);
 		keyMap.put("Left", 0x40000050);
 		keyMap.put("Right", 0x4000004F);
-		keyMap.put("OK", 119);        // 'w' -> Button A (Action / OK / Num5)
-		keyMap.put("SoftL", 113);     // 'q' -> Button Y (Softkey Left / Menu)
-		keyMap.put("SoftR", 13);      // '\r' -> Button X (Softkey Right)
-		keyMap.put("Num0", 48);       // '0' -> Button B (Num0 / Back)
-		keyMap.put("KeyStar", 101);   // 'e' -> Select (Key *)
-		keyMap.put("KeyPound", 114);  // 'r' -> Start (Key #)
-		keyMap.put("Num1", 49);       // '1' -> L1
-		keyMap.put("Num3", 51);       // '3' -> R1
-		keyMap.put("Num7", 55);       // '7' -> L2
-		keyMap.put("Num9", 57);       // '9' -> R2
+		keyMap.put("OK", 119); // 'w' -> Button A (Action / OK / Num5)
+		keyMap.put("SoftL", 101); // 'q' -> Button Y (Softkey Left / Menu)
+		keyMap.put("SoftR", 114); // '\r' -> Button X (Softkey Right)
+		keyMap.put("Num0", 48); // '0' -> Button B (Num0 / Back)
+		keyMap.put("KeyStar", 113); // 'e' -> Select (Key *)
+		keyMap.put("KeyPound", 13); // 'r' -> Start (Key #)
+		keyMap.put("Num1", 55); // '1' -> L1
+		keyMap.put("Num3", 57); // '3' -> R1
+		keyMap.put("Num7", 49); // '7' -> L2
+		keyMap.put("Num9", 51); // '9' -> R2
 	}
 
 	private void runKeyConfigWizard() {
@@ -972,7 +976,10 @@ public class Anbu {
 
 	private void drawConfigScreen() {
 		try {
-			BufferedImage img = new BufferedImage(lcdWidth, lcdHeight, BufferedImage.TYPE_INT_RGB);
+			MobilePlatform ap = Mobile.getActivePlatform();
+			int targetW = (ap != null) ? ap.lcdWidth : lcdWidth;
+			int targetH = (ap != null) ? ap.lcdHeight : lcdHeight;
+			BufferedImage img = new BufferedImage(targetW, targetH, BufferedImage.TYPE_INT_RGB);
 			java.awt.Graphics2D g = img.createGraphics();
 
 			// Enable high quality rendering hints
@@ -984,16 +991,16 @@ public class Anbu {
 			// Background Gradient
 			java.awt.GradientPaint bgGradient = new java.awt.GradientPaint(
 					0, 0, new java.awt.Color(15, 18, 28),
-					0, lcdHeight, new java.awt.Color(26, 32, 48));
+					0, targetH, new java.awt.Color(26, 32, 48));
 			g.setPaint(bgGradient);
-			g.fillRect(0, 0, lcdWidth, lcdHeight);
+			g.fillRect(0, 0, targetW, targetH);
 
 			// Main Card Panel
-			int cardMarginX = Math.max(4, (int) (lcdWidth * 0.05));
-			int cardMarginY = Math.max(4, (int) (lcdHeight * 0.04));
-			int cardW = lcdWidth - cardMarginX * 2;
-			int cardH = lcdHeight - cardMarginY * 2;
-			int cardArc = Math.max(6, (int) (Math.min(lcdWidth, lcdHeight) * 0.06));
+			int cardMarginX = Math.max(4, (int) (targetW * 0.05));
+			int cardMarginY = Math.max(4, (int) (targetH * 0.04));
+			int cardW = targetW - cardMarginX * 2;
+			int cardH = targetH - cardMarginY * 2;
+			int cardArc = Math.max(6, (int) (Math.min(targetW, targetH) * 0.06));
 
 			// Glassmorphism Card Background
 			g.setColor(new java.awt.Color(22, 28, 44, 235));
@@ -1015,14 +1022,14 @@ public class Anbu {
 			}
 
 			// 1. Header Title (Bội số của 8)
-			float titleFontSize = (lcdWidth >= 480 && lcdHeight >= 480) ? 24.0f
-					: ((lcdWidth <= 160 || lcdHeight <= 160) ? 8.0f : 16.0f);
+			float titleFontSize = (targetW >= 480 && targetH >= 480) ? 24.0f
+					: ((targetW <= 160 || targetH <= 160) ? 8.0f : 16.0f);
 			java.awt.Font titleFont = baseFont.deriveFont(java.awt.Font.BOLD, titleFontSize);
 			g.setFont(titleFont);
 			java.awt.FontMetrics fmTitle = g.getFontMetrics();
 
 			String title = "CẤU HÌNH PHÍM";
-			int titleX = (lcdWidth - fmTitle.stringWidth(title)) / 2;
+			int titleX = (targetW - fmTitle.stringWidth(title)) / 2;
 			int titleY = cardMarginY + (int) (cardH * 0.12) + fmTitle.getAscent() / 2;
 
 			// Title Glow & Text
@@ -1032,23 +1039,23 @@ public class Anbu {
 			// Header Divider Line
 			int divY = titleY + (int) (cardH * 0.04);
 			int divW = (int) (cardW * 0.85);
-			int divX = (lcdWidth - divW) / 2;
+			int divX = (targetW - divW) / 2;
 			java.awt.GradientPaint divGrad = new java.awt.GradientPaint(
 					divX, divY, new java.awt.Color(0, 220, 255, 30),
-					lcdWidth / 2, divY, new java.awt.Color(0, 220, 255, 180),
+					targetW / 2, divY, new java.awt.Color(0, 220, 255, 180),
 					true);
 			g.setPaint(divGrad);
 			g.drawLine(divX, divY, divX + divW, divY);
 
 			// 2. Prompt Text & Warning (Bội số của 8)
-			float promptFontSize = (lcdWidth >= 480 && lcdHeight >= 480) ? 16.0f : 8.0f;
+			float promptFontSize = (targetW >= 480 && targetH >= 480) ? 16.0f : 8.0f;
 			java.awt.Font promptFont = baseFont.deriveFont(java.awt.Font.PLAIN, promptFontSize);
 			g.setFont(promptFont);
 			java.awt.FontMetrics fmPrompt = g.getFontMetrics();
 
 			String prompt = hasDupWarning ? ("TRÙNG PHÍM: ĐÃ GÁN CHO " + configDuplicateKeyName + "!")
 					: "Nhấn phím trên máy để gán cho:";
-			int promptX = (lcdWidth - fmPrompt.stringWidth(prompt)) / 2;
+			int promptX = (targetW - fmPrompt.stringWidth(prompt)) / 2;
 			int promptY = divY + (int) (cardH * 0.11) + fmPrompt.getAscent() / 2;
 			if (hasDupWarning) {
 				g.setColor(new java.awt.Color(255, 90, 90));
@@ -1064,7 +1071,7 @@ public class Anbu {
 
 			int badgeW = (int) (cardW * 0.84);
 			int badgeH = (int) (cardH * 0.32);
-			int badgeX = (lcdWidth - badgeW) / 2;
+			int badgeX = (targetW - badgeW) / 2;
 			int badgeY = promptY + (int) (cardH * 0.05);
 			int badgeArc = Math.max(4, (int) (badgeH * 0.2));
 
@@ -1084,25 +1091,25 @@ public class Anbu {
 			g.drawRoundRect(badgeX, badgeY, badgeW, badgeH, badgeArc, badgeArc);
 
 			// Key Name Text (Bội số của 8)
-			float keyFontSize = (lcdWidth >= 480 && lcdHeight >= 480) ? 24.0f
-					: ((lcdWidth <= 160 || lcdHeight <= 160) ? 8.0f : 16.0f);
+			float keyFontSize = (targetW >= 480 && targetH >= 480) ? 24.0f
+					: ((targetW <= 160 || targetH <= 160) ? 8.0f : 16.0f);
 			java.awt.Font keyFont = baseFont.deriveFont(java.awt.Font.BOLD, keyFontSize);
 			g.setFont(keyFont);
 			java.awt.FontMetrics fmKey = g.getFontMetrics();
 
-			int keyTextX = (lcdWidth - fmKey.stringWidth(displayName)) / 2;
+			int keyTextX = (targetW - fmKey.stringWidth(displayName)) / 2;
 			int keyTextY = badgeY + (int) (badgeH * 0.48) + fmKey.getAscent() / 2;
 			g.setColor(new java.awt.Color(255, 215, 0)); // Golden yellow
 			g.drawString(displayName, keyTextX, keyTextY);
 
 			// Key Description Text (Bội số của 8)
 			if (!keyDesc.isEmpty()) {
-				float descFontSize = (lcdWidth >= 480 && lcdHeight >= 480) ? 16.0f : 8.0f;
+				float descFontSize = (targetW >= 480 && targetH >= 480) ? 16.0f : 8.0f;
 				java.awt.Font descFont = baseFont.deriveFont(java.awt.Font.PLAIN, descFontSize);
 				g.setFont(descFont);
 				java.awt.FontMetrics fmDesc = g.getFontMetrics();
 
-				int descX = (lcdWidth - fmDesc.stringWidth(keyDesc)) / 2;
+				int descX = (targetW - fmDesc.stringWidth(keyDesc)) / 2;
 				int descY = badgeY + (int) (badgeH * 0.82) + fmDesc.getAscent() / 2;
 				g.setColor(new java.awt.Color(165, 190, 225));
 				g.drawString(keyDesc, descX, descY);
@@ -1111,7 +1118,7 @@ public class Anbu {
 			// 4. Progress Bar
 			int pbW = (int) (cardW * 0.80);
 			int pbH = Math.max(5, (int) (cardH * 0.04));
-			int pbX = (lcdWidth - pbW) / 2;
+			int pbX = (targetW - pbW) / 2;
 			int pbY = badgeY + badgeH + (int) (cardH * 0.08);
 			int pbArc = pbH;
 
@@ -1134,14 +1141,14 @@ public class Anbu {
 			g.fillRoundRect(pbX, pbY, fillW, pbH, pbArc, pbArc);
 
 			// Progress Text (Step & Percent) (Bội số của 8)
-			float progFontSize = (lcdWidth >= 480 && lcdHeight >= 480) ? 16.0f : 8.0f;
+			float progFontSize = (targetW >= 480 && targetH >= 480) ? 16.0f : 8.0f;
 			java.awt.Font progFont = baseFont.deriveFont(java.awt.Font.BOLD, progFontSize);
 			g.setFont(progFont);
 			java.awt.FontMetrics fmProg = g.getFontMetrics();
 
 			int percent = (int) (ratio * 100);
 			String progText = "Tiến độ: " + currentStep + " / " + totalSteps + " (" + percent + "%)";
-			int progX = (lcdWidth - fmProg.stringWidth(progText)) / 2;
+			int progX = (targetW - fmProg.stringWidth(progText)) / 2;
 			int progY = pbY + pbH + (int) (cardH * 0.08) + fmProg.getAscent() / 2;
 			g.setColor(new java.awt.Color(190, 205, 230));
 			g.drawString(progText, progX, progY);
@@ -1149,8 +1156,8 @@ public class Anbu {
 			g.dispose();
 
 			// Convert BufferedImage to int array and send through standard frame pipeline
-			int[] data = new int[lcdWidth * lcdHeight];
-			img.getRGB(0, 0, lcdWidth, lcdHeight, data, 0, lcdWidth);
+			int[] data = new int[targetW * targetH];
+			img.getRGB(0, 0, targetW, targetH, data, 0, targetW);
 			processAndSendFrame(data);
 		} catch (Throwable t) {
 			System.err.println("Exception in drawConfigScreen: " + t.getMessage());
@@ -1240,6 +1247,8 @@ public class Anbu {
 		speedMultiplier = Float.parseFloat(config.settings.getOrDefault("speedMultiplier", "1.2"));
 		org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
 		showKey = Boolean.parseBoolean(config.settings.getOrDefault("showKey", "false"));
+		dpadMode = Integer.parseInt(config.settings.getOrDefault("dpadMode", "0"));
+		okKeyMode = Integer.parseInt(config.settings.getOrDefault("okKeyMode", "0"));
 		try {
 			showFpsPosition = Integer.parseInt(config.settings.getOrDefault("showFpsPosition", "0"));
 		} catch (Exception e) {
@@ -1522,6 +1531,8 @@ public class Anbu {
 	public static volatile boolean menuWasShown = false;
 	public static float speedMultiplier = 1.2f;
 	public static Boolean showKey = false;
+	public static int dpadMode = 0; // 0: Directional keys, 1: Numpad 2 4 6 8
+	public static int okKeyMode = 0; // 0: Middle Softkey, 1: Numpad 5
 	public static int screenRotation = 0;
 	public static volatile int leftJoyX = 0;
 	public static volatile int leftJoyY = 0;
@@ -1564,6 +1575,8 @@ public class Anbu {
 			config = p.config;
 		}
 		speedMultiplier = (float) p.getSpeedMultiplier();
+		dpadMode = Integer.parseInt(config != null ? config.settings.getOrDefault("dpadMode", "0") : "0");
+		okKeyMode = Integer.parseInt(config != null ? config.settings.getOrDefault("okKeyMode", "0") : "0");
 		screenRotation = Integer.parseInt(SDLConfig.getGlobal("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
 		scaleQuality = Integer.parseInt(SDLConfig.getGlobal("scaleQuality_" + lcdWidth + "x" + lcdHeight,
 				SDLConfig.getGlobal("scaleQuality", "0")));
@@ -1654,6 +1667,14 @@ public class Anbu {
 				}
 				speedMultiplier = sp;
 				org.recompile.mobile.Mobile.setSpeedMultiplier(speedMultiplier);
+				org.recompile.mobile.MobilePlatform apSpeed = org.recompile.mobile.Mobile.getActivePlatform();
+				if (apSpeed != null && apSpeed.config != null) {
+					apSpeed.config.settings.put("speedMultiplier", String.format(java.util.Locale.ROOT, "%.1f", speedMultiplier));
+					apSpeed.config.saveGameConfigOnly();
+				} else if (config != null) {
+					config.settings.put("speedMultiplier", String.format(java.util.Locale.ROOT, "%.1f", speedMultiplier));
+					config.saveGameConfigOnly();
+				}
 				guideShowing = false;
 				forceRepaint();
 				org.recompile.mobile.Mobile.saveStateFile();
@@ -1733,6 +1754,32 @@ public class Anbu {
 				}
 				break;
 
+			case 0x11: // CMD_SET_DPAD_MODE
+				dpadMode = value;
+				MobilePlatform apDpad = Mobile.getActivePlatform();
+				if (apDpad != null && apDpad.config != null) {
+					apDpad.dpadMode = dpadMode;
+					apDpad.config.settings.put("dpadMode", String.valueOf(dpadMode));
+					apDpad.config.saveGameConfigOnly();
+				}
+				guideShowing = false;
+				forceRepaint();
+				Mobile.saveStateFile();
+				break;
+
+			case 0x12: // CMD_SET_OK_KEY_MODE
+				okKeyMode = value;
+				MobilePlatform apOk = Mobile.getActivePlatform();
+				if (apOk != null && apOk.config != null) {
+					apOk.okKeyMode = okKeyMode;
+					apOk.config.settings.put("okKeyMode", String.valueOf(okKeyMode));
+					apOk.config.saveGameConfigOnly();
+				}
+				guideShowing = false;
+				forceRepaint();
+				Mobile.saveStateFile();
+				break;
+
 			case 0x0A: // CMD_KEY_CONFIG
 				guideShowing = false;
 				new Thread(new Runnable() {
@@ -1777,16 +1824,20 @@ public class Anbu {
 							String targetJar = null;
 							File tfFile = new File("/tmp/freej2me_target_jar");
 							if (tfFile.exists()) {
-								try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(tfFile))) {
+								try (java.io.BufferedReader br = new java.io.BufferedReader(
+										new java.io.FileReader(tfFile))) {
 									String line = br.readLine();
 									if (line != null && !line.trim().isEmpty()) {
 										targetJar = line.trim();
 									}
-								} catch (Exception e) {}
+								} catch (Exception e) {
+								}
 								tfFile.delete();
 							}
 							if (targetJar == null || !new File(targetJar).exists()) {
-								String rPath = (Mobile.getPlatform() != null && Mobile.getPlatform().rootPath != null && !Mobile.getPlatform().rootPath.isEmpty()) ? Mobile.getPlatform().rootPath : Mobile.globalRootPath;
+								String rPath = (Mobile.getPlatform() != null && Mobile.getPlatform().rootPath != null
+										&& !Mobile.getPlatform().rootPath.isEmpty()) ? Mobile.getPlatform().rootPath
+												: Mobile.globalRootPath;
 								File dir = new File(rPath);
 								if (!dir.exists()) {
 									dir = new File("./");
@@ -1822,7 +1873,9 @@ public class Anbu {
 				iconExecutor.submit(new Runnable() {
 					public void run() {
 						try {
-							String rPath = (Mobile.getPlatform() != null && Mobile.getPlatform().rootPath != null && !Mobile.getPlatform().rootPath.isEmpty()) ? Mobile.getPlatform().rootPath : Mobile.globalRootPath;
+							String rPath = (Mobile.getPlatform() != null && Mobile.getPlatform().rootPath != null
+									&& !Mobile.getPlatform().rootPath.isEmpty()) ? Mobile.getPlatform().rootPath
+											: Mobile.globalRootPath;
 							File dir = new File(rPath);
 							if (!dir.exists()) {
 								dir = new File("./");
@@ -1862,6 +1915,142 @@ public class Anbu {
 				}).start();
 				break;
 
+			case 0x13: // CMD_RMS_BACKUP
+				new Thread(new Runnable() {
+					public void run() {
+						try {
+							String jarPath = null;
+							int activeIdx = org.recompile.mobile.Mobile.activeSessionIndex;
+							if (activeIdx >= 0 && activeIdx < org.recompile.mobile.Mobile.sessions.size()) {
+								jarPath = org.recompile.mobile.Mobile.sessions.get(activeIdx).jarPath;
+							}
+							if (jarPath == null || jarPath.isEmpty()) {
+								if (Mobile.getPlatform() != null && Mobile.getPlatform().originalJarUrl != null) {
+									jarPath = Mobile.getPlatform().originalJarUrl;
+								}
+							}
+
+							if (jarPath == null || jarPath.isEmpty()) {
+								System.err.println("[RMS] Cannot backup: JAR path not found.");
+								OverlayText.show("Lỗi: Không tìm thấy game");
+								return;
+							}
+
+							File jarFile = new File(jarPath);
+							File jarDir = jarFile.getParentFile();
+							if (jarDir == null) {
+								jarDir = new File(".");
+							}
+							String gameName = jarFile.getName();
+							if (gameName.toLowerCase().endsWith(".jar")) {
+								gameName = gameName.substring(0, gameName.length() - 4);
+							}
+
+							File backupDir = new File(jarDir, ".rms/" + gameName);
+							if (!backupDir.exists()) {
+								backupDir.mkdirs();
+							}
+
+							java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd HH-mm");
+							String baseName = sdf.format(new java.util.Date());
+							File targetFile = new File(backupDir, baseName);
+							int count = 1;
+							while (targetFile.exists()) {
+								targetFile = new File(backupDir, baseName + " (" + count + ")");
+								count++;
+							}
+
+							boolean ok = javax.microedition.rms.impl.AndroidRecordStoreManager
+									.backupCurrentSuiteToRmsFile(targetFile);
+							if (ok) {
+								System.out.println("[RMS] Backup created: " + targetFile.getAbsolutePath());
+								OverlayText.show("Đã lưu dữ liệu");
+							} else {
+								System.err.println("[RMS] Backup failed!");
+								OverlayText.show("Lỗi khi lưu dữ liệu");
+							}
+						} catch (Throwable t) {
+							System.err.println("[RMS] Exception in backup: " + t.getMessage());
+							t.printStackTrace();
+							OverlayText.show("Lỗi lưu dữ liệu");
+						}
+					}
+				}).start();
+				break;
+
+			case 0x14: // CMD_RMS_RESTORE
+				guideShowing = false;
+				org.recompile.mobile.Mobile.systemMenuOpen = false;
+				if (virtualKeyboard != null) virtualKeyboard.setActive(false);
+				new Thread(new Runnable() {
+					public void run() {
+						try {
+							File tf = new File("/tmp/freej2me_rms_target");
+							String backupPath = null;
+							if (tf.exists()) {
+								try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(tf))) {
+									String line = br.readLine();
+									if (line != null && !line.trim().isEmpty()) {
+										backupPath = line.trim();
+									}
+								} catch (Exception e) {
+								}
+								tf.delete();
+							}
+
+							if (backupPath != null && new File(backupPath).exists()) {
+								File bFile = new File(backupPath);
+								boolean ok = javax.microedition.rms.impl.AndroidRecordStoreManager
+										.restoreCurrentSuiteFromRmsFile(bFile);
+								if (ok) {
+									System.out.println("[RMS] Restored successfully from: " + backupPath);
+									OverlayText.show("Đã nạp bản lưu");
+									org.recompile.mobile.Mobile
+											.restartSession(org.recompile.mobile.Mobile.activeSessionIndex);
+								} else {
+									System.err.println("[RMS] Restore failed from: " + backupPath);
+									OverlayText.show("Lỗi nạp dữ liệu");
+								}
+							} else {
+								System.err.println("[RMS] Restore file not found: " + backupPath);
+								OverlayText.show("File lưu không tồn tại");
+							}
+						} catch (Throwable t) {
+							System.err.println("[RMS] Exception in restore: " + t.getMessage());
+							t.printStackTrace();
+							OverlayText.show("Lỗi nạp dữ liệu");
+						}
+					}
+				}).start();
+				break;
+
+			case 0x15: // CMD_RMS_CLEAR
+				guideShowing = false;
+				org.recompile.mobile.Mobile.systemMenuOpen = false;
+				if (virtualKeyboard != null) virtualKeyboard.setActive(false);
+				new Thread(new Runnable() {
+					public void run() {
+						try {
+							boolean ok = javax.microedition.rms.impl.AndroidRecordStoreManager
+									.clearCurrentSuiteData();
+							if (ok) {
+								System.out.println("[RMS] Cleared RMS data for active game.");
+								OverlayText.show("Đã xóa dữ liệu");
+								org.recompile.mobile.Mobile
+										.restartSession(org.recompile.mobile.Mobile.activeSessionIndex);
+							} else {
+								System.err.println("[RMS] Clear RMS failed!");
+								OverlayText.show("Lỗi xóa dữ liệu");
+							}
+						} catch (Throwable t) {
+							System.err.println("[RMS] Exception in clear: " + t.getMessage());
+							t.printStackTrace();
+							OverlayText.show("Lỗi xóa dữ liệu");
+						}
+					}
+				}).start();
+				break;
+
 			case 0x20: // CMD_LEFT_JOY_X
 				leftJoyX = (value << 8) >> 8;
 				break;
@@ -1884,18 +2073,18 @@ public class Anbu {
 			// System.out.println("Mã phím:" + keycode);
 		}
 
-		if (keycode == keyMap.get("Up")) {
-			return Mobile.NOKIA_UP;
+		if (keycode == keyMap.get("Up") || keycode == 0x5001) {
+			return (dpadMode == 1) ? Mobile.KEY_NUM2 : Mobile.NOKIA_UP;
 		}
-		if (keycode == keyMap.get("Down")) {
-			return Mobile.NOKIA_DOWN;
+		if (keycode == keyMap.get("Down") || keycode == 0x5002) {
+			return (dpadMode == 1) ? Mobile.KEY_NUM8 : Mobile.NOKIA_DOWN;
 		}
-		if (keycode == keyMap.get("Left")) {
-			return Mobile.NOKIA_LEFT;
+		if (keycode == keyMap.get("Left") || keycode == 0x5003) {
+			return (dpadMode == 1) ? Mobile.KEY_NUM4 : Mobile.NOKIA_LEFT;
 		}
 
-		if (keycode == keyMap.get("Right")) {
-			return Mobile.NOKIA_RIGHT;
+		if (keycode == keyMap.get("Right") || keycode == 0x5004) {
+			return (dpadMode == 1) ? Mobile.KEY_NUM6 : Mobile.NOKIA_RIGHT;
 		}
 
 		else if (keycode == keyMap.get("Num1")) {
@@ -1915,7 +2104,7 @@ public class Anbu {
 		else if (keycode == keyMap.get("KeyStar")) {
 			return Mobile.KEY_STAR;
 		} else if (keycode == keyMap.get("OK"))
-			return Mobile.NOKIA_SOFT3;
+			return (okKeyMode == 1) ? Mobile.KEY_NUM5 : Mobile.NOKIA_SOFT3;
 		else if (keycode == keyMap.get("Num0")) {
 			return Mobile.KEY_NUM0;
 		}

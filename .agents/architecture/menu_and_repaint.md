@@ -96,8 +96,10 @@ Trước đây, khi mở Menu hệ thống trong C++:
       │      └── 4. Hiển thị FPS     (Tắt / Vị trí 1..4)
       │      └── [B / Select]: Quay lại Menu Chính
       │
-      └──> [CẤU HÌNH ĐIỀU KHIỂN (Cấp 2 - MENU_LEVEL_CONTROLS)]
-             ├── 1. Thiết lập bàn phím (Bấm A / Start để kích hoạt cấu hình phím)
-             ├── 2. Hiển thị mã phím   (Bật / Tắt)
-             └── [B / Select]: Quay lại Menu Chính
+       └──> [CẤU HÌNH ĐIỀU KHIỂN (Cấp 2 - MENU_LEVEL_CONTROLS)]
+              ├── 1. Loại phím di chuyển (Phím điều hướng / Phím số 2 4 6 8 - Trái/Phải/A)
+              ├── 2. Loại phím OK        (Phím giữa / Phím số 5 - Trái/Phải/A)
+              ├── 3. Thiết lập bàn phím  (Bấm A / Start để kích hoạt wizard gán phím)
+              ├── 4. Hiển thị mã phím    (Bật / Tắt)
+              └── [B / Select]: Quay lại Menu Chính
 ```

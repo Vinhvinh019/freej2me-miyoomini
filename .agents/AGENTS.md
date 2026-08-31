@@ -8,6 +8,7 @@
 - Khi thêm một tính năng mới, hãy phán đoán xem nên làm chức năng toàn cục (`freej2me`) hay chạy độc lập theo từng game (`phone`). Nếu phân vân hoặc không chắc chắn, hãy hỏi lại người dùng trước khi triển khai.
 
 ## Code Modification & Bug Fixing Guidelines
+- **Yêu cầu kiểm tra lỗi ("kiểm tra lỗi")**: Khi người dùng yêu cầu "kiểm tra lỗi", **CHỈ phân tích nguyên nhân gốc rễ và đề xuất phương án xử lý** để người dùng xem xét/phê duyệt trước, **KHÔNG tự ý sửa code hoặc sửa file** cho đến khi có sự đồng ý của người dùng.
 - **Kiểm tra kiến trúc trước khi sửa**: Khi có yêu cầu sửa chữa/khắc phục lỗi, hãy kiểm tra file mô tả kiến trúc chức năng liên quan (ví dụ trong `.agents/architecture/`). Nếu chưa có, hãy phân tích kỹ luồng hoạt động/kiến trúc chức năng đó và lưu lại file tài liệu kiến trúc trước.
 - **Xử lý theo kiến trúc & Tinh gọn mã nguồn**: Dựa vào kiến trúc đã xác định để xử lý lỗi tận gốc. Ưu tiên **tinh gọn mã nguồn** (cập nhật, chuẩn hóa và tái cấu trúc mã cũ) thay vì viết thêm nhiều mã điều kiện chắp vá để bọc lỗi.
 - **Đánh giá hiệu năng**: Khi sửa chữa hoặc bổ sung tính năng, hãy phán đoán trước xem cách làm đó có ảnh hưởng tới hiệu năng không. Nếu ảnh hưởng không đáng kể, hãy thực hiện. Nếu ảnh hưởng nhiều tới hiệu năng, hãy hỏi lại người dùng để cùng quyết định phương án tối ưu.

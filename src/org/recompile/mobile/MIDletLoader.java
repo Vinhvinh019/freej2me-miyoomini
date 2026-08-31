@@ -182,12 +182,24 @@ public class MIDletLoader extends URLClassLoader {
 			}
 		}
 
+		String userLocale = System.getProperty("microedition.locale");
+		if (userLocale == null || userLocale.isEmpty()) {
+			userLocale = "vi-VN";
+		}
+
 		try {
 			System.setProperty("microedition.platform", "Nokia7650");// 这个很重要
 			System.setProperty("microedition.profiles", "MIDP-2.0");
 			System.setProperty("microedition.configuration", "CLDC-1.0");
-			System.setProperty("microedition.locale", "zh-CN");
+			System.setProperty("microedition.locale", userLocale);
 			System.setProperty("microedition.encoding", "UTF-8");
+			System.setProperty("com.nokia.mid.imei", "353456789012345");
+			System.setProperty("com.nokia.mid.imsi", "460001234567890");
+			System.setProperty("com.nokia.mid.networkavailability", "available");
+			System.setProperty("com.nokia.mid.networksignal", "5");
+			System.setProperty("com.sonyericsson.imei", "353456789012345");
+			System.setProperty("wireless.messaging.sms.smsc", "+84900000000");
+			System.setProperty("microedition.commports", "COM0");
 			// System.setProperty("os.name", "Nokia7650");
 			System.setProperty("supports.mixing", "false");
 		} catch (Exception e) {
@@ -200,8 +212,15 @@ public class MIDletLoader extends URLClassLoader {
 			properties.put("microedition.platform", "Nokia7650");
 			properties.put("microedition.profiles", "MIDP-2.0");
 			properties.put("microedition.configuration", "CLDC-1.0");
-			properties.put("microedition.locale", "zh-CN");
+			properties.put("microedition.locale", userLocale);
 			properties.put("microedition.encoding", "UTF-8");
+			properties.put("com.nokia.mid.imei", "353456789012345");
+			properties.put("com.nokia.mid.imsi", "460001234567890");
+			properties.put("com.nokia.mid.networkavailability", "available");
+			properties.put("com.nokia.mid.networksignal", "5");
+			properties.put("com.sonyericsson.imei", "353456789012345");
+			properties.put("wireless.messaging.sms.smsc", "+84900000000");
+			properties.put("microedition.commports", "COM0");
 			// properties.put("os.name", "Nokia7650");
 			properties.put("supports.mixing", "false");
 			loadJadAndAutoPopulate(urls);

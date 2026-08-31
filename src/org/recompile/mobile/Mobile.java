@@ -439,10 +439,42 @@ public class Mobile {
 				}
 			}
 			pw.println(sbSq.toString());
+
+			// Line 9: Dpad modes of all sessions
+			StringBuilder sbDpad = new StringBuilder();
+			for (int i = 0; i < sessions.size(); i++) {
+				if (i > 0)
+					sbDpad.append("|");
+				int dm = 0;
+				if (sessions.get(i).platform != null && sessions.get(i).platform.config != null) {
+					try {
+						dm = Integer.parseInt(sessions.get(i).platform.config.settings.getOrDefault("dpadMode", "0"));
+					} catch (Throwable ignored) {}
+				}
+				sbDpad.append(dm);
+			}
+			pw.println(sbDpad.toString());
+
+			// Line 10: OK key modes of all sessions
+			StringBuilder sbOk = new StringBuilder();
+			for (int i = 0; i < sessions.size(); i++) {
+				if (i > 0)
+					sbOk.append("|");
+				int om = 0;
+				if (sessions.get(i).platform != null && sessions.get(i).platform.config != null) {
+					try {
+						om = Integer.parseInt(sessions.get(i).platform.config.settings.getOrDefault("okKeyMode", "0"));
+					} catch (Throwable ignored) {}
+				}
+				sbOk.append(om);
+			}
+			pw.println(sbOk.toString());
+
 			pw.close();
 			System.out.println("[SessionManager] Saved state to freej2me_state.txt. Active=" + activeSessionIndex
 					+ ", Count=" + sessions.size() + ", Speeds=" + sbSpeeds.toString() + ", Res=" + sbRes.toString()
-					+ ", Rot=" + sbRot.toString() + ", Sq=" + sbSq.toString());
+					+ ", Rot=" + sbRot.toString() + ", Sq=" + sbSq.toString() + ", Dpad=" + sbDpad.toString()
+					+ ", Ok=" + sbOk.toString());
 		} catch (Exception e) {
 			e.printStackTrace();
 		}
@@ -499,6 +531,7 @@ public class Mobile {
 		activeSessionIndex = sessions.size() - 1;
 		System.out.println(
 				"[SessionManager] Registered new session at index " + activeSessionIndex + " for JAR: " + appName);
+		org.recompile.freej2me.SessionLogger.log("GAME_INIT", "Runtime", "Session registered at index " + activeSessionIndex + ": " + appName + " (" + jarPath + ")");
 		saveStateFile();
 	}
 
@@ -556,6 +589,7 @@ public class Mobile {
 		}
 
 		System.out.println("[SessionManager] Switched to session: " + target.appName);
+		org.recompile.freej2me.SessionLogger.log("GAME_SWITCH", "User", "Switched to session " + targetIndex + ": " + target.appName);
 		if (org.recompile.freej2me.Anbu.instance != null) {
 			org.recompile.freej2me.Anbu.instance.onSessionSwitched();
 		} else {
@@ -578,8 +612,12 @@ public class Mobile {
 			}
 
 			System.out.println("[SessionManager] Restarting session " + index + ": " + oldSession.appName + " (" + jarPath + ")");
+			org.recompile.freej2me.SessionLogger.log("GAME_RESTART", "User", "Restarting session " + index + ": " + oldSession.appName + " (" + jarPath + ")");
 
 			// 1. Clean up old platform and resources
+			if (org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
+				org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(false);
+			}
 			if (oldSession.platform != null) {
 				oldSession.platform.clearKeyStates();
 				oldSession.platform.pauseAudio();
@@ -638,6 +676,7 @@ public class Mobile {
 
 		GameSession sessionToClose = sessions.get(index);
 		System.out.println("[SessionManager] Closing session " + index + ": " + sessionToClose.appName);
+		org.recompile.freej2me.SessionLogger.log("GAME_CLOSE", "User", "Closed session " + index + ": " + sessionToClose.appName);
 
 		if (sessionToClose.platform != null) {
 			sessionToClose.platform.clearKeyStates();
@@ -679,7 +718,7 @@ public class Mobile {
 	public static Runnable globalPainter = null;
 
 	public static void loadAndSwitchToJar(final String jarPath) {
-
+		org.recompile.freej2me.SessionLogger.log("GAME_LOAD", "User", "Requesting load of game JAR: " + jarPath);
 		try {
 			// If the game is already open in an existing session, switch to it (compare
 			// only by filename)
@@ -689,6 +728,7 @@ public class Mobile {
 				if (sessFilename.equalsIgnoreCase(targetFilename)) {
 					System.out.println("[SessionManager] Game already running. Switching to existing session: "
 							+ sessions.get(i).appName);
+					org.recompile.freej2me.SessionLogger.log("GAME_SWITCH", "User", "Game already open in session " + i + ", switched to it: " + sessions.get(i).appName);
 					switchToSession(i);
 					return;
 				}
@@ -737,11 +777,13 @@ public class Mobile {
 						}
 					}
 					CrashLogger.log("SessionManager loadNewGame", "Failed to run JAR: " + jarPath);
+					org.recompile.freej2me.SessionLogger.log("GAME_FAIL", "Runtime", "Failed to run JAR: " + jarPath);
 					org.recompile.freej2me.Anbu.OverlayText.show("Can't run this game!");
 					if (activeSessionIndex >= 0) {
 						switchToSession(activeSessionIndex);
 					}
 				} else {
+					org.recompile.freej2me.SessionLogger.log("GAME_START", "Runtime", "Game MIDlet launched successfully: " + jarPath);
 					if (org.recompile.freej2me.Anbu.instance != null) {
 						org.recompile.freej2me.Anbu.instance.onSessionSwitched();
 					}
@@ -750,6 +792,7 @@ public class Mobile {
 			} else {
 				System.out.println("[SessionManager] Failed to load JAR: " + jarPath);
 				CrashLogger.log("SessionManager loadNewGame", "Failed to load JAR: " + jarPath);
+				org.recompile.freej2me.SessionLogger.log("GAME_FAIL", "Runtime", "Failed to load JAR: " + jarPath);
 				if (newPlatform.loader != null) {
 					try {
 						newPlatform.loader.destroy();
@@ -765,6 +808,7 @@ public class Mobile {
 
 		} catch (Throwable e) {
 			CrashLogger.log("SessionManager loadNewGame", "Exception while loading new game: " + jarPath, e);
+			org.recompile.freej2me.SessionLogger.log("CRASH_ERROR", "Runtime", "Exception while loading game: " + jarPath, e);
 			org.recompile.freej2me.Anbu.OverlayText.show("Can't run this game!");
 			e.printStackTrace();
 			if (activeSessionIndex >= 0) {

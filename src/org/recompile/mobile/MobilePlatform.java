@@ -107,6 +107,8 @@ public class MobilePlatform {
 
 	public org.recompile.freej2me.SDLConfig config;
 	public String appName = "";
+	public int dpadMode = 0; // 0: Directional keys, 1: Numpad 2, 4, 6, 8
+	public int okKeyMode = 0; // 0: Middle Softkey, 1: Numpad 5
 
 	public void registerTimer(javax.microedition.shell.custom.Timer timer) {
 		if (isDestroyed) {
@@ -538,6 +540,8 @@ public class MobilePlatform {
 			double initialSpeed = 1.2;
 			try {
 				initialSpeed = Double.parseDouble(this.config.settings.getOrDefault("speedMultiplier", "1.2"));
+				this.dpadMode = Integer.parseInt(this.config.settings.getOrDefault("dpadMode", "0"));
+				this.okKeyMode = Integer.parseInt(this.config.settings.getOrDefault("okKeyMode", "0"));
 			} catch (Throwable ignored) {}
 			setSpeedMultiplier(initialSpeed);
 
