@@ -215,16 +215,14 @@ public class Display
 				}
 			}
 
-			if (this == Mobile.getActiveDisplay()) {
-				boolean shouldShowKeyboard = (next instanceof TextBox);
-				if (org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
-					org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(shouldShowKeyboard);
-				}
-			}
 			next.showNotify();
 			current = next;
 			current.notifySetCurrent();
 			if (this == Mobile.getActiveDisplay()) {
+				boolean shouldShowKeyboard = (next instanceof TextBox);
+				if (org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
+					org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(shouldShowKeyboard, next);
+				}
 				Mobile.getPlatform().flushGraphics(current.platformImage, 0,0, current.width, current.height);
 			}
 			//System.out.println("Set Current "+current.width+", "+current.height);

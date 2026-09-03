@@ -759,8 +759,13 @@ public class MIDletLoader extends URLClassLoader {
 			resource = name.replace(".", "/") + ".class";
 			// System.out.println("Instrumenting Class: "+resource);
 			stream = getMIDletResourceAsByteArray(resource);
+			if (stream == null || stream.length == 0) {
+				return super.loadClass(name);
+			}
 			code = MyProducer.instrument(stream);
 			return defineClass(name, code, 0, code.length);
+		} catch (ClassNotFoundException e) {
+			throw e;
 		} catch (Exception e) {
 			System.out.println("Error Adapting Class " + name);
 			e.printStackTrace();

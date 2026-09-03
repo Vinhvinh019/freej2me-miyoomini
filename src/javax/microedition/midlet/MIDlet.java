@@ -164,11 +164,17 @@ public abstract class MIDlet {
 				org.recompile.freej2me.Anbu.instance.onSessionSwitched();
 			}
 		} else {
-			System.out.println("[notifyDestroyed] No remaining sessions. Closing emulator.");
+			System.out.println("[notifyDestroyed] No remaining sessions. Standing by for new game from launcher.");
 			org.recompile.mobile.Mobile.activeSessionIndex = -1;
 			org.recompile.mobile.Mobile.setPlatform(null);
-			org.recompile.mobile.SdlMixerManager.shutdown();
-			System.exit(0);
+			org.recompile.mobile.Mobile.setDisplay(null);
+			org.recompile.mobile.Mobile.saveStateFile();
+			if (org.recompile.freej2me.Anbu.instance != null) {
+				org.recompile.freej2me.Anbu.instance.onSessionSwitched();
+			} else {
+				org.recompile.mobile.SdlMixerManager.shutdown();
+				System.exit(0);
+			}
 		}
 	}
 

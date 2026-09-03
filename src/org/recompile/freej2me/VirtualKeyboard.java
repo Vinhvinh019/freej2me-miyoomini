@@ -29,9 +29,21 @@ public class VirtualKeyboard {
 	}
 
 	public void setActive(boolean active) {
-		if (this.active == active) return;
+		setActive(active, null);
+	}
+
+	public void setActive(boolean active, javax.microedition.lcdui.Displayable target) {
 		this.active = active;
-		writeStateFile(active ? 1 : 0);
+		if (!active) {
+			writeStateFile(0);
+			return;
+		}
+		if (target == null) {
+			javax.microedition.lcdui.Display disp = Mobile.getActiveDisplay();
+			target = (disp != null) ? disp.getCurrent() : null;
+		}
+		boolean isFormOrTextBox = (target instanceof javax.microedition.lcdui.Form || target instanceof javax.microedition.lcdui.TextBox);
+		writeStateFile(isFormOrTextBox ? 2 : 1);
 	}
 
 	public void toggleActive() {

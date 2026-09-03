@@ -66,7 +66,7 @@ public abstract class Item
 
 	public void addCommand(Command cmd) { commands.add(cmd); }
 
-	public String getLabel() { return label; }
+	public String getLabel() { return label != null ? label : ""; }
 
 	public int getLayout() { return layout; }
 

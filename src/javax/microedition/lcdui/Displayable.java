@@ -191,92 +191,24 @@ public abstract class Displayable {
 
 			int y = 25;
 			for (int i = first; i <= last; i++) {
-				if (currentItem == i) {
-					gc.fillRect(0, y, width, 20);// 选中后label为黑底红字
-					gc.setColor(0xF60808);
+				boolean isSelected = (currentItem == i);
+				Item item = items.get(i);
 
-					if (items.get(i) instanceof TextField) {
-						Mobile.setTextField(((TextField) items.get(i)));
+				if (isSelected) {
+					gc.fillRect(0, y, width, 20); // Highlight background for selected item
+					gc.setColor(0xF60808); // Highlight text color
+
+					if (item instanceof TextField) {
+						Mobile.setTextField((TextField) item);
 					} else {
 						Mobile.setTextField(null);
 					}
-
-					if (!(items.get(i).getLabel().isEmpty())) {
-						gc.drawString(items.get(i).getLabel() + ":", 10, y, Graphics.LEFT);
-						y += 20;
-					}
-					// 此时文字都是红色的
-					if (items.get(i) instanceof TextField) {
-						gc.drawString(((TextField) items.get(i)).getString(), width / 2, y, Graphics.HCENTER);
-					}
-					if (items.get(i) instanceof StringItem) {
-						gc.drawString(((StringItem) items.get(i)).getText(), width / 2, y, Graphics.HCENTER);
-					}
-					if (items.get(i) instanceof ImageItem) {
-						gc.drawImage(((ImageItem) items.get(i)).getImage(), width / 2, y, Graphics.HCENTER);
-					}
-					if (items.get(i) instanceof ChoiceGroup) {
-						ChoiceGroup cg = (ChoiceGroup) items.get(i);
-						if (cg.getLabel() != null && !cg.getLabel().isEmpty()) {
-							gc.drawString(cg.getLabel(), 10, y, Graphics.LEFT);
-							y += 16;
-						}
-						for (int ci = 0; ci < cg.size(); ci++) {
-							String marker;
-							if (cg.getType() == Choice.MULTIPLE) {
-								marker = cg.isSelected(ci) ? "[X] " : "[ ] ";
-							} else {
-								marker = cg.isSelected(ci) ? "(*) " : "( ) ";
-							}
-							if (cg.getFocusedIndex() == ci) {
-								marker = "> " + marker;
-							} else {
-								marker = "  " + marker;
-							}
-							gc.drawString(marker + cg.getString(ci), 10, y, Graphics.LEFT);
-							y += 16;
-						}
-						y -= 16; // undo last increment, handled below
-					}
-					y += 20;
-					gc.setColor(0x000000);// 恢复文字为白色
-					continue;
 				}
 
-				if (!(items.get(i).getLabel().isEmpty())) {
-					gc.drawString(items.get(i).getLabel() + ":", 10, y, Graphics.LEFT);
-					y += 20;
-				}
+				y = renderSingleItem(gc, item, y, isSelected);
 
-				// gc.setColor(0x000000);
-				if (items.get(i) instanceof TextField) {
-					gc.drawString(((TextField) items.get(i)).getString(), width / 2, y, Graphics.HCENTER);
-				}
-				if (items.get(i) instanceof StringItem) {
-					gc.drawString(((StringItem) items.get(i)).getText(), width / 2, y, Graphics.HCENTER);
-				}
-				if (items.get(i) instanceof ImageItem) {
-					gc.drawImage(((ImageItem) items.get(i)).getImage(), width / 2, y, Graphics.HCENTER);
-				}
-				if (items.get(i) instanceof ChoiceGroup) {
-					ChoiceGroup cg = (ChoiceGroup) items.get(i);
-					if (cg.getLabel() != null && !cg.getLabel().isEmpty()) {
-						gc.drawString(cg.getLabel(), 10, y, Graphics.LEFT);
-						y += 16;
-					}
-
-					for (int ci = 0; ci < cg.size(); ci++) {
-						String marker;
-						if (cg.getType() == Choice.MULTIPLE) {
-							marker = cg.isSelected(ci) ? "[X] " : "[ ] ";
-						} else {
-							marker = cg.isSelected(ci) ? "(*) " : "( ) ";
-						}
-						marker = "  " + marker;
-						gc.drawString(marker + cg.getString(ci), 10, y, Graphics.LEFT);
-						y += 16;
-					}
-					y -= 16; // undo last increment, handled below
+				if (isSelected) {
+					gc.setColor(0x000000); // Restore default text color
 				}
 				y += 20;
 			}
@@ -437,5 +369,62 @@ public abstract class Displayable {
 				doCommand(1);
 			}
 		}
+	}
+
+	private int renderSingleItem(Graphics gc, Item item, int y, boolean isSelected) {
+		if (item == null) {
+			return y;
+		}
+
+		String lbl = item.getLabel();
+		if (lbl != null && !lbl.isEmpty()) {
+			gc.drawString(lbl + ":", 10, y, Graphics.LEFT);
+			y += 20;
+		}
+
+		if (item instanceof TextField) {
+			String str = ((TextField) item).getString();
+			if (str != null) {
+				gc.drawString(str, width / 2, y, Graphics.HCENTER);
+			}
+		} else if (item instanceof StringItem) {
+			String str = ((StringItem) item).getText();
+			if (str != null) {
+				gc.drawString(str, width / 2, y, Graphics.HCENTER);
+			}
+		} else if (item instanceof ImageItem) {
+			Image img = ((ImageItem) item).getImage();
+			if (img != null) {
+				gc.drawImage(img, width / 2, y, Graphics.HCENTER);
+			}
+		} else if (item instanceof ChoiceGroup) {
+			ChoiceGroup cg = (ChoiceGroup) item;
+			String cgLbl = cg.getLabel();
+			if (cgLbl != null && !cgLbl.isEmpty()) {
+				gc.drawString(cgLbl, 10, y, Graphics.LEFT);
+				y += 16;
+			}
+
+			for (int ci = 0; ci < cg.size(); ci++) {
+				String marker;
+				if (cg.getType() == Choice.MULTIPLE) {
+					marker = cg.isSelected(ci) ? "[X] " : "[ ] ";
+				} else {
+					marker = cg.isSelected(ci) ? "(*) " : "( ) ";
+				}
+				if (isSelected && cg.getFocusedIndex() == ci) {
+					marker = "> " + marker;
+				} else {
+					marker = "  " + marker;
+				}
+				String cgStr = cg.getString(ci);
+				if (cgStr != null) {
+					gc.drawString(marker + cgStr, 10, y, Graphics.LEFT);
+				}
+				y += 16;
+			}
+			y -= 16; // undo last increment, handled by caller
+		}
+		return y;
 	}
 }

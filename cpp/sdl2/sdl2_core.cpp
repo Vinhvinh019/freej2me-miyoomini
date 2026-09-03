@@ -274,6 +274,7 @@ uint32_t j_btn=0;
 
 // Virtual Keyboard
 static bool vk_active = false;
+static bool vk_is_form_textbox = false;
 static int  vk_row    = 0;
 static int  vk_col    = 0;
 
@@ -324,13 +325,15 @@ static void vk_poll_state() {
     FILE* f = fopen("/tmp/freej2me_kb", "r");
     if (!f) return;
     int val = 0;
-    fscanf(f, "%d", &val);
-    fclose(f);
-    bool new_active = (val == 1);
-    if (new_active && !vk_active) {
-        vk_row = 0; vk_col = 0; vk_mode = VK_MODE_LOWER;
+    if (fscanf(f, "%d", &val) == 1) {
+        bool new_active = (val >= 1);
+        vk_is_form_textbox = (val == 2);
+        if (new_active && !vk_active) {
+            vk_row = 0; vk_col = 0; vk_mode = VK_MODE_LOWER;
+        }
+        vk_active = new_active;
     }
-    vk_active = new_active;
+    fclose(f);
 }
 
 static pthread_mutex_t g_pipe_stderr_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -750,17 +753,210 @@ int updateFrameTimeout(size_t num_chars, unsigned char* buffer, int timeout_ms)
 // Menu State and UI Drawing
 enum MenuLevel {
     MENU_LEVEL_MAIN = 0,
-    MENU_LEVEL_DISPLAY,
-    MENU_LEVEL_CONTROLS,
+    MENU_LEVEL_SETTINGS,
     MENU_LEVEL_RMS,
-    MENU_LEVEL_RMS_LIST
+    MENU_LEVEL_RMS_LIST,
+    MENU_LEVEL_CHEAT
 };
 MenuLevel c_menuLevel = MENU_LEVEL_MAIN;
-int c_submenuDisplayIndex = 0;   // 0: Độ phân giải, 1: Xoay màn hình, 2: Mượt hình ảnh, 3: Hiển thị FPS
-int c_submenuControlsIndex = 0;  // 0: Thiết lập bàn phím, 1: Hiển thị mã phím
+int c_submenuSettingsIndex = 0;  // 0..3: Hiển thị (Độ phân giải, Xoay, Mượt, FPS), 4..7: Điều khiển (Phím di chuyển, Phím OK, Wizard, Mã phím)
 int c_submenuRmsIndex = 0;       // 0: Tạo file lưu, 1: Đọc file lưu, 2: Xóa dữ liệu
 int selected_rms_file_idx = 0;
 std::vector<std::string> c_rmsFilesList;
+
+inline float get_settings_raw_y(int index) {
+    if (index < 4) {
+        return 30.0f + (float)index * 38.0f;
+    } else {
+        return 216.0f + (float)(index - 4) * 38.0f;
+    }
+}
+
+struct CheatField {
+    std::string full_id;    // "className#fieldName" or "Screen#fieldName"
+    std::string class_name; // "className" or "Screen"
+    std::string name;       // "fieldName"
+    std::string type_tag;   // "i" or "b"
+    int value;
+    int orig_value;
+};
+std::vector<CheatField> c_allCheatFields;    // Fresh snapshot from Java
+std::vector<CheatField> c_cheatCandidates;   // Narrowed down search results
+int c_cheatTotalMemoryFields = 0;
+int c_cheatScanCount = 0;                   // 0: Chưa quét (xem bộ nhớ), 1: First Scan, 2+: Next Scan
+bool c_cheatFilterEditing = false;
+int c_cheatTargetValue = 0;
+int c_cheatSelectedIndex = 0;
+float anim_cheat_scroll = 0.0f;
+Uint32 c_cheatToastTime = 0;
+std::string c_cheatToastMsg = "";
+
+bool fetch_memory_from_java() {
+    c_allCheatFields.clear();
+    remove("/tmp/freej2me_cheat_fields");
+    remove("/tmp/freej2me_cheat_fields.tmp");
+    sendCommandToJava(0x16, 0); // CMD_CHEAT_GET_FIELDS
+
+    int waited = 0;
+    while (access("/tmp/freej2me_cheat_fields", F_OK) != 0 && waited < 1200) {
+        SDL_Delay(25);
+        waited += 25;
+    }
+    SDL_Delay(15);
+
+    FILE* f = fopen("/tmp/freej2me_cheat_fields", "r");
+    if (!f) return false;
+
+    char line[512];
+    if (fgets(line, sizeof(line), f)) {
+        c_cheatTotalMemoryFields = atoi(line);
+    }
+    while (fgets(line, sizeof(line), f)) {
+        char* nl = strchr(line, '\n'); if (nl) *nl = 0;
+        char* cr = strchr(line, '\r'); if (cr) *cr = 0;
+        if (strlen(line) == 0) continue;
+        char* p_pipe = strchr(line, '|');
+        if (p_pipe) {
+            *p_pipe = 0;
+            std::string full_id = line;
+            char* p_pipe2 = strchr(p_pipe + 1, '|');
+            std::string type_tag = "i";
+            int val = 0;
+            if (p_pipe2) {
+                *p_pipe2 = 0;
+                val = atoi(p_pipe + 1);
+                type_tag = p_pipe2 + 1;
+            } else {
+                val = atoi(p_pipe + 1);
+            }
+            std::string cls_name = "";
+            std::string f_name = full_id;
+            char* p_hash = strchr(line, '#');
+            if (p_hash) {
+                *p_hash = 0;
+                cls_name = line;
+                if (cls_name.find("Screen") != 0 && cls_name.find("App") != 0) {
+                    size_t last_dot = cls_name.find_last_of('.');
+                    if (last_dot != std::string::npos) {
+                        cls_name = cls_name.substr(last_dot + 1);
+                    }
+                }
+                f_name = p_hash + 1;
+            }
+            CheatField cf;
+            cf.full_id = full_id;
+            cf.class_name = cls_name;
+            cf.name = f_name;
+            cf.type_tag = type_tag;
+            cf.value = val;
+            cf.orig_value = val;
+            c_allCheatFields.push_back(cf);
+        }
+    }
+    fclose(f);
+    if (c_cheatTotalMemoryFields == 0) {
+        c_cheatTotalMemoryFields = (int)c_allCheatFields.size();
+    }
+    return true;
+}
+
+void on_open_cheat_menu() {
+    c_cheatToastTime = 0;
+    fetch_memory_from_java();
+
+    if (c_cheatScanCount == 0) {
+        c_cheatCandidates.clear();
+        c_cheatFilterEditing = false;
+        c_cheatSelectedIndex = 0;
+    } else {
+        // Refresh values of existing candidates using the newly loaded memory snapshot
+        std::map<std::string, int> mem_map;
+        for (const auto& item : c_allCheatFields) {
+            mem_map[item.full_id] = item.value;
+        }
+        for (auto& cand : c_cheatCandidates) {
+            auto it = mem_map.find(cand.full_id);
+            if (it != mem_map.end()) {
+                cand.value = it->second;
+            }
+        }
+        c_cheatFilterEditing = false;
+        if (c_cheatSelectedIndex >= (int)c_cheatCandidates.size()) {
+            c_cheatSelectedIndex = c_cheatCandidates.empty() ? -1 : ((int)c_cheatCandidates.size() - 1);
+        }
+    }
+    anim_cheat_scroll = (float)std::max(0, c_cheatSelectedIndex);
+}
+
+void load_cheat_fields() {
+    on_open_cheat_menu();
+}
+
+void execute_first_scan(int target_val) {
+    c_cheatCandidates.clear();
+    for (const auto& item : c_allCheatFields) {
+        if (item.value == target_val) {
+            c_cheatCandidates.push_back(item);
+        }
+    }
+    c_cheatScanCount = 1;
+    c_cheatFilterEditing = false;
+    c_cheatSelectedIndex = c_cheatCandidates.empty() ? -1 : 0;
+    anim_cheat_scroll = 0.0f;
+    c_cheatToastMsg = "Tìm mới: " + std::to_string(c_cheatCandidates.size()) + " ứng viên (= " + std::to_string(target_val) + ")";
+    c_cheatToastTime = SDL_GetTicks() + 2500;
+}
+
+void execute_next_scan(int target_val) {
+    std::vector<CheatField> narrowed;
+    for (const auto& item : c_cheatCandidates) {
+        if (item.value == target_val) {
+            narrowed.push_back(item);
+        }
+    }
+    c_cheatCandidates = narrowed;
+    c_cheatScanCount++;
+    c_cheatFilterEditing = false;
+    c_cheatSelectedIndex = c_cheatCandidates.empty() ? -1 : 0;
+    anim_cheat_scroll = 0.0f;
+    c_cheatToastMsg = "Lọc tiếp (Lần " + std::to_string(c_cheatScanCount) + "): Còn " + std::to_string(c_cheatCandidates.size()) + " ứng viên (= " + std::to_string(target_val) + ")";
+    c_cheatToastTime = SDL_GetTicks() + 2500;
+}
+
+void reset_cheat_search() {
+    c_cheatScanCount = 0;
+    c_cheatFilterEditing = false;
+    c_cheatCandidates.clear();
+    c_cheatSelectedIndex = 0;
+    anim_cheat_scroll = 0.0f;
+    c_cheatToastMsg = "Đã đặt lại tìm kiếm (New Scan)";
+    c_cheatToastTime = SDL_GetTicks() + 2000;
+}
+
+void apply_cheat_field(int index) {
+    if (index >= 0 && index < (int)c_cheatCandidates.size()) {
+        FILE* f = fopen("/tmp/freej2me_cheat_set", "w");
+        if (f) {
+            fprintf(f, "%s|%d\n", c_cheatCandidates[index].full_id.c_str(), c_cheatCandidates[index].value);
+            fclose(f);
+            sendCommandToJava(0x17, 0); // CMD_CHEAT_SET_FIELD
+            c_cheatCandidates[index].orig_value = c_cheatCandidates[index].value;
+            for (auto& item : c_allCheatFields) {
+                if (item.full_id == c_cheatCandidates[index].full_id) {
+                    item.value = c_cheatCandidates[index].value;
+                    item.orig_value = c_cheatCandidates[index].value;
+                    break;
+                }
+            }
+            std::string tag = c_cheatCandidates[index].type_tag.empty() ? "i" : c_cheatCandidates[index].type_tag;
+            std::string disp_name = "[" + tag + "] " + (c_cheatCandidates[index].class_name.empty()
+                ? c_cheatCandidates[index].name
+                : (c_cheatCandidates[index].class_name + "." + c_cheatCandidates[index].name));
+            c_cheatToastMsg = "Đã áp dụng: " + disp_name + " = " + std::to_string(c_cheatCandidates[index].value);
+            c_cheatToastTime = SDL_GetTicks() + 2500;
+        }
+    }
+}
 
 bool menu_active = false;
 static Uint32 last_menu_input_time = 0;
@@ -820,8 +1016,8 @@ bool request_back_to_main_menu = false;
 // Menu Animation States (Smooth Interpolation)
 float anim_menu_y = 156.0f;
 float anim_menu_alpha = 0.0f;
-float anim_display_y = 76.0f;
-float anim_controls_y = 100.0f;
+float anim_main_menu_scroll = 0.0f;
+float anim_settings_scroll = 0.0f;
 float anim_rms_y = 100.0f;
 float anim_rms_list_scroll = 0.0f;
 float anim_switcher_x = 0.0f;
@@ -1199,17 +1395,16 @@ void open_menu() {
     }
     c_menuSelectedIndex = 0;
     c_menuLevel = MENU_LEVEL_MAIN;
-    c_submenuDisplayIndex = 0;
-    c_submenuControlsIndex = 0;
+    c_submenuSettingsIndex = 0;
     new_game_menu_active = false;
     move_game_dialog_active = false;
     menu_active = true;
 
     anim_switcher_x = (float)c_switcherIndex;
-    anim_menu_y = 168.0f;
+    anim_menu_y = 156.0f;
     anim_menu_alpha = 0.0f;
-    anim_display_y = 76.0f;
-    anim_controls_y = 100.0f;
+    anim_main_menu_scroll = 0.0f;
+    anim_settings_scroll = 0.0f;
     anim_window_offset_y = -10.0f;
     last_anim_ticks = 0;
 
@@ -1494,19 +1689,15 @@ void handle_menu_change(bool right) {
             case 2: // Chạy ẩn dưới nền
                 c_runInBackground = !c_runInBackground;
                 break;
-            case 3: // Hiển thị ➔
+            case 3: // Cài đặt ➔
                 if (right) {
-                    c_menuLevel = MENU_LEVEL_DISPLAY;
-                    c_submenuDisplayIndex = 0;
+                    c_menuLevel = MENU_LEVEL_SETTINGS;
+                    c_submenuSettingsIndex = 0;
+                    anim_settings_scroll = 0.0f;
+                    anim_window_offset_y = -8.0f;
                 }
                 break;
-            case 4: // Điều khiển ➔
-                if (right) {
-                    c_menuLevel = MENU_LEVEL_CONTROLS;
-                    c_submenuControlsIndex = 0;
-                }
-                break;
-            case 5: // Lưu/Tải dữ liệu ➔
+            case 4: // Lưu/Tải dữ liệu ➔
                 if (right) {
                     c_menuLevel = MENU_LEVEL_RMS;
                     c_submenuRmsIndex = 0;
@@ -1514,12 +1705,19 @@ void handle_menu_change(bool right) {
                     anim_window_offset_y = -8.0f;
                 }
                 break;
+            case 5: // Công cụ Cheat ➔
+                if (right) {
+                    load_cheat_fields();
+                    c_menuLevel = MENU_LEVEL_CHEAT;
+                    anim_window_offset_y = -8.0f;
+                }
+                break;
         }
-    } else if (c_menuLevel == MENU_LEVEL_DISPLAY) {
-        switch (c_submenuDisplayIndex) {
+    } else if (c_menuLevel == MENU_LEVEL_SETTINGS) {
+        int currentTarget = (c_switcherIndex > 0) ? (c_switcherIndex - 1) : c_sessionIndex;
+        switch (c_submenuSettingsIndex) {
             case 0: { // Độ phân giải
                 c_resolutionIndex = (c_resolutionIndex + dir + NUM_RESOLUTION_PRESETS) % NUM_RESOLUTION_PRESETS;
-                int currentTarget = (c_switcherIndex > 0) ? (c_switcherIndex - 1) : c_sessionIndex;
                 if (currentTarget >= 0 && currentTarget < (int)c_sessionResolutions.size()) {
                     c_sessionResolutions[currentTarget] = RESOLUTION_PRESETS[c_resolutionIndex].label;
                 }
@@ -1557,25 +1755,21 @@ void handle_menu_change(bool right) {
                 c_showFpsPosition = (c_showFpsPosition + dir + 5) % 5;
                 break;
             }
-        }
-    } else if (c_menuLevel == MENU_LEVEL_CONTROLS) {
-        int currentTarget = (c_switcherIndex > 0) ? (c_switcherIndex - 1) : c_sessionIndex;
-        switch (c_submenuControlsIndex) {
-            case 0: // Loại phím di chuyển
+            case 4: // Loại phím di chuyển
                 c_dpadMode = 1 - c_dpadMode;
                 if (currentTarget >= 0 && currentTarget < (int)c_sessionDpadModes.size()) {
                     c_sessionDpadModes[currentTarget] = c_dpadMode;
                 }
                 break;
-            case 1: // Loại phím OK
+            case 5: // Loại phím OK
                 c_okKeyMode = 1 - c_okKeyMode;
                 if (currentTarget >= 0 && currentTarget < (int)c_sessionOkKeyModes.size()) {
                     c_sessionOkKeyModes[currentTarget] = c_okKeyMode;
                 }
                 break;
-            case 2: // Thiết lập bàn phím
+            case 6: // Thiết lập bàn phím
                 break;
-            case 3: // Hiển thị mã phím
+            case 7: // Hiển thị mã phím
                 c_showKey = !c_showKey;
                 break;
         }
@@ -1586,6 +1780,15 @@ void handle_menu_change(bool right) {
             selected_rms_file_idx = 0;
             anim_rms_list_scroll = 0.0f;
             anim_window_offset_y = -8.0f;
+        }
+    } else if (c_menuLevel == MENU_LEVEL_CHEAT) {
+        if (c_cheatScanCount == 0 || c_cheatFilterEditing) {
+            c_cheatTargetValue += dir;
+        } else if (c_cheatSelectedIndex < 0) {
+            if (dir > 0) c_cheatSelectedIndex = -1; // Right -> Quét mới
+            else c_cheatSelectedIndex = -2;         // Left -> Lọc tiếp
+        } else if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+            c_cheatCandidates[c_cheatSelectedIndex].value += dir;
         }
     }
 }
@@ -2103,7 +2306,7 @@ void draw_menu_ui(SDL_Renderer* renderer) {
         ui_draw_window_frame(renderer, menu_box, "CẤU HÌNH HỆ THỐNG");
 
         // Session Switcher Tray
-        SDL_Rect tray_rect = { 38, (int)(56 + anim_window_offset_y + 0.5f), 564, 88 };
+        SDL_Rect tray_rect = { 38, (int)(50 + anim_window_offset_y + 0.5f), 564, 84 };
         if (c_menuSelectedIndex == 0) {
             ui_draw_rounded_box(renderer, tray_rect, 8, UITheme::CARD_BG_ACTIVE);
             ui_draw_rounded_border(renderer, tray_rect, 8, UITheme::ACCENT_CYAN);
@@ -2112,14 +2315,14 @@ void draw_menu_ui(SDL_Renderer* renderer) {
             ui_draw_rounded_border(renderer, tray_rect, 8, UITheme::CARD_BORDER);
         }
 
-        SDL_Rect clip_rect = { 42, (int)(58 + anim_window_offset_y + 0.5f), 556, 84 };
+        SDL_Rect clip_rect = { 42, (int)(52 + anim_window_offset_y + 0.5f), 556, 80 };
         SDL_RenderSetClipRect(renderer, &clip_rect);
 
         int icon_size = 64;
         int icon_spacing = 82;
         int center_x = 320;
         float start_x = (float)center_x - (anim_switcher_x * (float)icon_spacing) - (float)icon_size / 2.0f;
-        int icon_y = (int)(64 + anim_window_offset_y + 0.5f);
+        int icon_y = (int)(58 + anim_window_offset_y + 0.5f);
 
         for (int i = 0; i <= c_sessionCount; i++) {
             int x = (int)(start_x + i * icon_spacing + 0.5f);
@@ -2156,14 +2359,24 @@ void draw_menu_ui(SDL_Renderer* renderer) {
 
         SDL_RenderSetClipRect(renderer, NULL);
 
-        // Selected Session Name Badge
-        int badge_y = (int)(150 + anim_window_offset_y + 0.5f);
-        if (c_switcherIndex == 0) {
-            draw_string_centered(renderer, "THÊM GAME MỚI (+)", 320, badge_y, 1, UITheme::ACCENT_CYAN);
-        } else {
-            int sess_idx = c_switcherIndex - 1;
-            if (sess_idx >= 0 && sess_idx < (int)c_sessionNames.size()) {
-                draw_string_centered(renderer, c_sessionNames[sess_idx], 320, badge_y, 1, UITheme::ACCENT_CYAN);
+        // Selected Session Name Badge (Positioned comfortably between tray and first row)
+        if (c_menuSelectedIndex == 0) {
+            int badge_y = (int)(140 + anim_window_offset_y + 0.5f);
+            std::string name_str = "";
+            if (c_switcherIndex == 0) {
+                name_str = "THÊM GAME MỚI (+)";
+            } else {
+                int sess_idx = c_switcherIndex - 1;
+                if (sess_idx >= 0 && sess_idx < (int)c_sessionNames.size()) {
+                    name_str = c_sessionNames[sess_idx];
+                }
+            }
+            if (!name_str.empty()) {
+                int tw = get_string_width(renderer, name_str, 1);
+                SDL_Rect badge_rect = { 320 - tw / 2 - 8, badge_y - 2, tw + 16, 20 };
+                ui_draw_rounded_box(renderer, badge_rect, 4, SDL_Color{ 16, 24, 38, 240 });
+                ui_draw_rounded_border(renderer, badge_rect, 4, SDL_Color{ 40, 60, 90, 255 });
+                draw_string_centered(renderer, name_str, 320, badge_y, 1, UITheme::ACCENT_CYAN);
             }
         }
 
@@ -2184,28 +2397,33 @@ void draw_menu_ui(SDL_Renderer* renderer) {
             { "", "", "", false, false, false },
             { "Tốc độ game", "", speed_buf, false, false, false },
             { "Chạy dưới nền", "", c_runInBackground ? "Bật" : "Tắt", true, c_runInBackground, false },
-            { "Cài đặt hiển thị", "Màn hình, Xoay, Mượt, FPS", "", false, false, true },
-            { "Cài đặt điều khiển", "Thiết lập phím, Mã phím", "", false, false, true },
+            { "Cài đặt", "Hiển thị, Điều khiển", "", false, false, true },
             { "Lưu/Tải dữ liệu", "Sao lưu, Phục hồi, Xóa", "", false, false, true },
+            { "Công cụ Cheat", "Tìm & sửa giá trị bộ nhớ", "", false, false, true },
             { "Thoát J2ME", "", "", false, false, true }
         };
 
-        int start_y = 168;
-        int row_height = 42;
         int opt_x = 280;
+        int row_height = 38;
+        int card_height = 34;
+
+        SDL_Rect list_clip = { 38, (int)(164 + anim_window_offset_y + 0.5f), 564, 250 };
+        SDL_RenderSetClipRect(renderer, &list_clip);
 
         // Smooth selection bar
-        if (anim_menu_alpha > 0.02f) {
-            int sel_bar_y = (int)(anim_menu_y + anim_window_offset_y + 0.5f);
-            ui_draw_selection_bar(renderer, 44, sel_bar_y, 552, row_height - 6);
+        if (anim_menu_alpha > 0.02f && c_menuSelectedIndex >= 1) {
+            int sel_bar_y = (int)(168 + (c_menuSelectedIndex - 1) * row_height - anim_main_menu_scroll + anim_window_offset_y + 0.5f);
+            ui_draw_selection_bar(renderer, 44, sel_bar_y, 542, card_height);
         }
 
         for (int i = 1; i <= 6; i++) {
-            int y = (int)(start_y + (i - 1) * row_height + anim_window_offset_y + 0.5f);
+            int y = (int)(168 + (i - 1) * row_height - anim_main_menu_scroll + anim_window_offset_y + 0.5f);
             bool is_sel = (i == c_menuSelectedIndex);
             std::string val_or_desc = items[i].is_arrow ? items[i].desc : items[i].value;
-            ui_draw_menu_row(renderer, 44, y, 552, row_height - 6, items[i].label, val_or_desc, opt_x, is_sel, items[i].is_toggle, items[i].toggle_state, items[i].is_arrow, false);
+            ui_draw_menu_row(renderer, 44, y, 542, card_height, items[i].label, val_or_desc, opt_x, is_sel, items[i].is_toggle, items[i].toggle_state, items[i].is_arrow, false);
         }
+
+        SDL_RenderSetClipRect(renderer, NULL);
 
         // Modern Keycap Footer
         int footer_y = (int)(426 + anim_window_offset_y + 0.5f);
@@ -2219,8 +2437,8 @@ void draw_menu_ui(SDL_Renderer* renderer) {
             ui_draw_keycap_hint(renderer, "Start", "Áp dụng", 420, footer_y);
         }
 
-    } else if (c_menuLevel == MENU_LEVEL_DISPLAY) {
-        ui_draw_window_frame(renderer, menu_box, "CẤU HÌNH HIỂN THỊ", "Menu > Hiển thị");
+    } else if (c_menuLevel == MENU_LEVEL_SETTINGS) {
+        ui_draw_window_frame(renderer, menu_box, "CẤU HÌNH CÀI ĐẶT", "Menu > Cài đặt");
 
         std::string rotation_str = std::to_string(c_rotation * 90) + " độ";
         std::string resolution_str = RESOLUTION_PRESETS[c_resolutionIndex].label;
@@ -2234,64 +2452,58 @@ void draw_menu_ui(SDL_Renderer* renderer) {
         };
 
         SubMenuItem items[] = {
+            // Group 1: Hiển thị (0..3)
             { "Độ phân giải", resolution_str, false, false },
             { "Xoay màn hình", rotation_str, false, false },
             { "Mượt hình ảnh", "", true, c_scaleQuality == 1 },
-            { "Hiển thị FPS", showfps_str, false, false }
-        };
+            { "Hiển thị FPS", showfps_str, false, false },
 
-        int start_y = 76;
-        int row_height = 56;
-        int opt_x = 280;
-
-        // Smooth selection bar
-        int sel_bar_y = (int)(anim_display_y + anim_window_offset_y + 0.5f);
-        ui_draw_selection_bar(renderer, 44, sel_bar_y, 552, row_height - 8);
-
-        for (int i = 0; i < 4; i++) {
-            int y = (int)(start_y + i * row_height + anim_window_offset_y + 0.5f);
-            bool is_sel = (i == c_submenuDisplayIndex);
-            ui_draw_menu_row(renderer, 44, y, 552, row_height - 8, items[i].label, items[i].value, opt_x, is_sel, items[i].is_toggle, items[i].toggle_state, false, false);
-        }
-
-        int footer_y = (int)(426 + anim_window_offset_y + 0.5f);
-        ui_draw_keycap_hint(renderer, "B", "Thoát", 140, footer_y);
-        ui_draw_keycap_hint(renderer, "Start", "Áp dụng", 380, footer_y);
-
-    } else if (c_menuLevel == MENU_LEVEL_CONTROLS) {
-        ui_draw_window_frame(renderer, menu_box, "CẤU HÌNH ĐIỀU KHIỂN", "Menu > Điều khiển");
-
-        struct SubMenuItem {
-            std::string label;
-            std::string value;
-            bool is_toggle;
-            bool toggle_state;
-        };
-
-        SubMenuItem items[] = {
+            // Group 2: Điều khiển (4..7)
             { "Loại phím di chuyển", (c_dpadMode == 1 ? "Phím số 2 4 6 8" : "Phím điều hướng"), false, false },
             { "Loại phím OK", (c_okKeyMode == 1 ? "Phím số 5" : "Phím giữa"), false, false },
             { "Thiết lập bàn phím", "[Nhấn A / Start]", false, false },
             { "Hiển thị mã phím", "", true, c_showKey }
         };
 
-        int start_y = 100;
-        int row_height = 56;
         int opt_x = 280;
+        int card_height = 34;
+
+        SDL_Rect view_clip = { 38, (int)(54 + anim_window_offset_y + 0.5f), 564, 360 };
+        SDL_RenderSetClipRect(renderer, &view_clip);
+
+        // Header 1: HIỂN THỊ
+        int h1_y = (int)(56 + 6 - anim_settings_scroll + anim_window_offset_y + 0.5f);
+        draw_string(renderer, "HIỂN THỊ", 50, h1_y, 1, UITheme::ACCENT_CYAN);
+        int h1_tw = get_string_width(renderer, "HIỂN THỊ", 1);
+        SDL_SetRenderDrawColor(renderer, 35, 52, 75, 255);
+        SDL_RenderDrawLine(renderer, 50 + h1_tw + 12, h1_y + 8, 582, h1_y + 8);
+
+        // Header 2: ĐIỀU KHIỂN
+        int h2_y = (int)(56 + 190 - anim_settings_scroll + anim_window_offset_y + 0.5f);
+        draw_string(renderer, "ĐIỀU KHIỂN", 50, h2_y, 1, UITheme::ACCENT_GOLD);
+        int h2_tw = get_string_width(renderer, "ĐIỀU KHIỂN", 1);
+        SDL_SetRenderDrawColor(renderer, 65, 54, 30, 255);
+        SDL_RenderDrawLine(renderer, 50 + h2_tw + 12, h2_y + 8, 582, h2_y + 8);
 
         // Smooth selection bar
-        int sel_bar_y = (int)(anim_controls_y + anim_window_offset_y + 0.5f);
-        ui_draw_selection_bar(renderer, 44, sel_bar_y, 552, row_height - 8);
+        int sel_bar_y = (int)(56 + get_settings_raw_y(c_submenuSettingsIndex) - anim_settings_scroll + anim_window_offset_y + 0.5f);
+        ui_draw_selection_bar(renderer, 44, sel_bar_y, 542, card_height);
 
-        for (int i = 0; i < 4; i++) {
-            int y = (int)(start_y + i * row_height + anim_window_offset_y + 0.5f);
-            bool is_sel = (i == c_submenuControlsIndex);
-            ui_draw_menu_row(renderer, 44, y, 552, row_height - 8, items[i].label, items[i].value, opt_x, is_sel, items[i].is_toggle, items[i].toggle_state, false, false);
+        for (int i = 0; i < 8; i++) {
+            int y = (int)(56 + get_settings_raw_y(i) - anim_settings_scroll + anim_window_offset_y + 0.5f);
+            bool is_sel = (i == c_submenuSettingsIndex);
+            ui_draw_menu_row(renderer, 44, y, 542, card_height, items[i].label, items[i].value, opt_x, is_sel, items[i].is_toggle, items[i].toggle_state, false, false);
         }
 
+        // Scrollbar indicator
+        ui_draw_scrollbar(renderer, 592, (int)(56 + anim_window_offset_y + 0.5f), 356, 364, 356, anim_settings_scroll);
+
+        SDL_RenderSetClipRect(renderer, NULL);
+
         int footer_y = (int)(426 + anim_window_offset_y + 0.5f);
-        ui_draw_keycap_hint(renderer, "B", "Thoát", 140, footer_y);
-        ui_draw_keycap_hint(renderer, "Start", "Áp dụng", 380, footer_y);
+        ui_draw_keycap_hint(renderer, "A", "Chọn / Đổi", 60, footer_y, UITheme::ACCENT_CYAN);
+        ui_draw_keycap_hint(renderer, "B", "Trở lại", 250, footer_y);
+        ui_draw_keycap_hint(renderer, "Start", "Áp dụng", 420, footer_y);
 
     } else if (c_menuLevel == MENU_LEVEL_RMS) {
         ui_draw_window_frame(renderer, menu_box, "LƯU / TẢI DỮ LIỆU", "Menu > Dữ liệu");
@@ -2392,6 +2604,187 @@ void draw_menu_ui(SDL_Renderer* renderer) {
         } else {
             ui_draw_keycap_hint(renderer, "B", "Quay lại", 250, footer_y);
         }
+    } else if (c_menuLevel == MENU_LEVEL_CHEAT) {
+        std::string win_title = (c_cheatScanCount == 0)
+            ? "CÔNG CỤ CHEAT (TÌM KIẾM MỚI)"
+            : ("CÔNG CỤ CHEAT (LẦN QUÉT: " + std::to_string(c_cheatScanCount) + ")");
+
+        std::string badge;
+        if (c_cheatScanCount == 0) {
+            badge = "Bộ nhớ: " + std::to_string(c_cheatTotalMemoryFields) + " Biến";
+        } else {
+            badge = "Ứng viên: " + std::to_string(c_cheatCandidates.size()) + " Biến";
+            if (c_cheatCandidates.size() > 100) badge += " (Hiện 100)";
+        }
+        ui_draw_window_frame(renderer, menu_box, win_title, badge);
+
+        if (c_cheatScanCount == 0) {
+            // First Scan Card (No candidate list shown before first search)
+            SDL_Rect first_box = { 44, (int)(48 + anim_window_offset_y + 0.5f), 552, 360 };
+            ui_draw_rounded_box(renderer, first_box, 10, SDL_Color{ 14, 20, 32, 255 });
+            ui_draw_rounded_border(renderer, first_box, 10, UITheme::CARD_BORDER);
+
+            draw_string_centered(renderer, "NHẬP GIÁ TRỊ CẦN TÌM TRONG GAME", 320, first_box.y + 40, 1, UITheme::ACCENT_GOLD);
+
+            SDL_Rect val_card = { 160, first_box.y + 90, 320, 68 };
+            ui_draw_rounded_box(renderer, val_card, 8, SDL_Color{ 24, 38, 56, 255 });
+            ui_draw_rounded_border(renderer, val_card, 8, UITheme::ACCENT_CYAN);
+            std::string val_str = "< " + std::to_string(c_cheatTargetValue) + " >";
+            draw_string_centered(renderer, val_str, 320, val_card.y + 24, 1, UITheme::ACCENT_CYAN);
+
+            std::string info_str = "Tổng số biến hoạt động (RAM + JAR): " + std::to_string(c_cheatTotalMemoryFields);
+            draw_string_centered(renderer, info_str, 320, first_box.y + 190, 1, UITheme::TEXT_PRIMARY);
+
+            std::string guide_str = "Nhấn [A] để bắt đầu quét và lọc ra danh sách ứng viên";
+            draw_string_centered(renderer, guide_str, 320, first_box.y + 225, 1, UITheme::TEXT_SECONDARY);
+
+            std::string sub_hint = "Hỗ trợ: Biến màn hình, đối tượng đang chạy, mảng stats, biến tĩnh";
+            draw_string_centered(renderer, sub_hint, 320, first_box.y + 258, 1, UITheme::TEXT_MUTED);
+
+            // In-menu toast notification
+            if (SDL_GetTicks() < c_cheatToastTime && !c_cheatToastMsg.empty()) {
+                SDL_Rect toast_rect = { 140, (int)(368 + anim_window_offset_y + 0.5f), 360, 32 };
+                ui_draw_rounded_box(renderer, toast_rect, 6, SDL_Color{ 10, 40, 30, 240 });
+                ui_draw_rounded_border(renderer, toast_rect, 6, UITheme::ACCENT_GREEN);
+                draw_string_centered(renderer, c_cheatToastMsg, 320, (int)(376 + anim_window_offset_y + 0.5f), 1, UITheme::ACCENT_GREEN);
+            }
+
+            int footer_y = (int)(426 + anim_window_offset_y + 0.5f);
+            ui_draw_keycap_hint(renderer, "Trái/Phải", "±1", 40, footer_y);
+            ui_draw_keycap_hint(renderer, "L1/R1", "±100", 195, footer_y);
+            ui_draw_keycap_hint(renderer, "A", "Bắt đầu quét", 345, footer_y, UITheme::ACCENT_CYAN);
+            ui_draw_keycap_hint(renderer, "B", "Trở lại", 495, footer_y);
+        } else {
+            // Filter / Action status banner
+            SDL_Rect filter_bar = { 44, (int)(46 + anim_window_offset_y + 0.5f), 552, 34 };
+            if (c_cheatFilterEditing) {
+                ui_draw_rounded_box(renderer, filter_bar, 6, SDL_Color{ 38, 34, 16, 255 });
+                ui_draw_rounded_border(renderer, filter_bar, 6, UITheme::ACCENT_GOLD);
+                std::string flabel = "LỌC TIẾP (LẦN " + std::to_string(c_cheatScanCount + 1) + "):";
+                draw_string(renderer, flabel, filter_bar.x + 14, filter_bar.y + 9, 1, UITheme::ACCENT_GOLD);
+                int flabel_w = get_string_width(renderer, flabel, 1);
+                std::string fval_str = "< " + std::to_string(c_cheatTargetValue) + " >";
+                draw_string(renderer, fval_str, filter_bar.x + 14 + flabel_w + 12, filter_bar.y + 9, 1, UITheme::ACCENT_CYAN);
+                draw_string_right(renderer, "A: Quét   B: Hủy", filter_bar.x + filter_bar.w - 14, filter_bar.y + 9, 1, UITheme::TEXT_MUTED);
+            } else {
+                ui_draw_rounded_box(renderer, filter_bar, 6, SDL_Color{ 16, 22, 34, 255 });
+                ui_draw_rounded_border(renderer, filter_bar, 6, UITheme::CARD_BORDER);
+                std::string status_lbl = "Lần " + std::to_string(c_cheatScanCount) + ": " + std::to_string(c_cheatCandidates.size()) + " biến";
+                draw_string(renderer, status_lbl, filter_bar.x + 14, filter_bar.y + 9, 1, UITheme::ACCENT_CYAN);
+
+                // Button 1: [ 🔍 Lọc tiếp ] (-2)
+                SDL_Rect btn_next = { filter_bar.x + filter_bar.w - 248, filter_bar.y + 4, 118, 26 };
+                bool sel_next = (c_cheatSelectedIndex == -2);
+                if (sel_next) {
+                    ui_draw_rounded_box(renderer, btn_next, 5, SDL_Color{ 20, 52, 90, 255 });
+                    ui_draw_rounded_border(renderer, btn_next, 5, UITheme::ACCENT_CYAN);
+                    draw_string_centered(renderer, "🔍 Lọc tiếp", btn_next.x + btn_next.w / 2, btn_next.y + 6, 1, UITheme::ACCENT_CYAN);
+                } else {
+                    ui_draw_rounded_box(renderer, btn_next, 5, SDL_Color{ 22, 30, 46, 255 });
+                    ui_draw_rounded_border(renderer, btn_next, 5, UITheme::CARD_BORDER);
+                    draw_string_centered(renderer, "🔍 Lọc tiếp", btn_next.x + btn_next.w / 2, btn_next.y + 6, 1, UITheme::TEXT_SECONDARY);
+                }
+
+                // Button 2: [ 🔄 Quét mới ] (-1)
+                SDL_Rect btn_new = { filter_bar.x + filter_bar.w - 124, filter_bar.y + 4, 118, 26 };
+                bool sel_new = (c_cheatSelectedIndex == -1);
+                if (sel_new) {
+                    ui_draw_rounded_box(renderer, btn_new, 5, SDL_Color{ 64, 20, 20, 255 });
+                    ui_draw_rounded_border(renderer, btn_new, 5, UITheme::ACCENT_RED);
+                    draw_string_centered(renderer, "🔄 Quét mới", btn_new.x + btn_new.w / 2, btn_new.y + 6, 1, UITheme::ACCENT_RED);
+                } else {
+                    ui_draw_rounded_box(renderer, btn_new, 5, SDL_Color{ 22, 30, 46, 255 });
+                    ui_draw_rounded_border(renderer, btn_new, 5, UITheme::CARD_BORDER);
+                    draw_string_centered(renderer, "🔄 Quét mới", btn_new.x + btn_new.w / 2, btn_new.y + 6, 1, UITheme::TEXT_MUTED);
+                }
+            }
+
+            // List area
+            SDL_Rect list_area = { 44, (int)(84 + anim_window_offset_y + 0.5f), 552, 324 };
+            ui_draw_rounded_box(renderer, list_area, 6, SDL_Color{ 14, 18, 28, 255 });
+            ui_draw_rounded_border(renderer, list_area, 6, UITheme::CARD_BORDER);
+
+            if (c_cheatCandidates.empty()) {
+                std::string empty_msg = "Không còn biến nào khớp giá trị lọc! Nhấn [A] trên 'Quét mới' để tìm lại.";
+                draw_string_centered(renderer, empty_msg, 320, (int)(240 + anim_window_offset_y + 0.5f), 1, UITheme::TEXT_MUTED);
+            } else {
+                SDL_Rect clip_rect = { 46, (int)(86 + anim_window_offset_y + 0.5f), 548, 320 };
+                SDL_RenderSetClipRect(renderer, &clip_rect);
+
+                int item_height = 44;
+                int num_items = std::min(100, (int)c_cheatCandidates.size());
+
+                for (int i = 0; i < num_items; i++) {
+                    int item_y = (int)(90 + (i - anim_cheat_scroll) * item_height + anim_window_offset_y + 0.5f);
+                    bool is_visible = (item_y + item_height >= (int)(78 + anim_window_offset_y) && item_y <= (int)(415 + anim_window_offset_y));
+                    if (!is_visible) continue;
+
+                    SDL_Rect item_rect = { 54, item_y, 532, item_height - 6 };
+                    bool is_sel = (i == c_cheatSelectedIndex && !c_cheatFilterEditing);
+
+                    if (is_sel) {
+                        ui_draw_rounded_box(renderer, item_rect, 6, SDL_Color{ 20, 48, 80, 255 });
+                        ui_draw_rounded_border(renderer, item_rect, 6, UITheme::ACCENT_CYAN);
+                        SDL_Rect pill = { item_rect.x + 3, item_rect.y + 4, 4, item_rect.h - 8 };
+                        ui_draw_rounded_box(renderer, pill, 2, UITheme::ACCENT_CYAN);
+                    } else {
+                        ui_draw_rounded_box(renderer, item_rect, 6, SDL_Color{ 18, 24, 36, 255 });
+                        ui_draw_rounded_border(renderer, item_rect, 6, SDL_Color{ 35, 46, 68, 255 });
+                    }
+
+                    // Display: [b]/[s]/[i] class_name.fieldName
+                    std::string tag = c_cheatCandidates[i].type_tag.empty() ? "i" : c_cheatCandidates[i].type_tag;
+                    std::string fname = "[" + tag + "] " + (c_cheatCandidates[i].class_name.empty()
+                        ? c_cheatCandidates[i].name
+                        : (c_cheatCandidates[i].class_name + "." + c_cheatCandidates[i].name));
+                    SDL_Color name_col = is_sel ? UITheme::ACCENT_CYAN : UITheme::TEXT_PRIMARY;
+                    draw_string(renderer, fname, 68, item_y + 12, 1, name_col);
+
+                    // Value
+                    bool is_changed = (c_cheatCandidates[i].value != c_cheatCandidates[i].orig_value);
+                    std::string val_str = std::to_string(c_cheatCandidates[i].value);
+                    if (is_sel) {
+                        val_str = "< " + val_str + " >";
+                    }
+                    SDL_Color val_col = is_changed ? UITheme::ACCENT_GOLD : (is_sel ? UITheme::ACCENT_CYAN : UITheme::TEXT_SECONDARY);
+                    int val_w = get_string_width(renderer, val_str, 1);
+                    draw_string(renderer, val_str, item_rect.x + item_rect.w - val_w - 20, item_y + 12, 1, val_col);
+                }
+
+                if (num_items > 7) {
+                    ui_draw_scrollbar(renderer, 590, (int)(90 + anim_window_offset_y + 0.5f), 312, num_items, 7, anim_cheat_scroll);
+                }
+
+                SDL_RenderSetClipRect(renderer, NULL);
+            }
+
+            // In-menu toast notification
+            if (SDL_GetTicks() < c_cheatToastTime && !c_cheatToastMsg.empty()) {
+                SDL_Rect toast_rect = { 140, (int)(368 + anim_window_offset_y + 0.5f), 360, 32 };
+                ui_draw_rounded_box(renderer, toast_rect, 6, SDL_Color{ 10, 40, 30, 240 });
+                ui_draw_rounded_border(renderer, toast_rect, 6, UITheme::ACCENT_GREEN);
+                draw_string_centered(renderer, c_cheatToastMsg, 320, (int)(376 + anim_window_offset_y + 0.5f), 1, UITheme::ACCENT_GREEN);
+            }
+
+            int footer_y = (int)(426 + anim_window_offset_y + 0.5f);
+            if (c_cheatFilterEditing) {
+                ui_draw_keycap_hint(renderer, "Trái/Phải", "±1", 40, footer_y);
+                ui_draw_keycap_hint(renderer, "L1/R1", "±100", 195, footer_y);
+                ui_draw_keycap_hint(renderer, "A", "Quét", 365, footer_y, UITheme::ACCENT_CYAN);
+                ui_draw_keycap_hint(renderer, "B", "Hủy", 495, footer_y, UITheme::ACCENT_RED);
+            } else if (c_cheatSelectedIndex < 0) {
+                ui_draw_keycap_hint(renderer, "Trái/Phải", "Chọn nút", 40, footer_y);
+                ui_draw_keycap_hint(renderer, "A", "Thực hiện", 210, footer_y, UITheme::ACCENT_CYAN);
+                ui_draw_keycap_hint(renderer, "Xuống", "Danh sách", 365, footer_y);
+                ui_draw_keycap_hint(renderer, "B", "Trở lại", 495, footer_y);
+            } else {
+                ui_draw_keycap_hint(renderer, "A", "Áp dụng", 35, footer_y, UITheme::ACCENT_CYAN);
+                ui_draw_keycap_hint(renderer, "Trái/Phải", "±1", 160, footer_y);
+                ui_draw_keycap_hint(renderer, "L1/R1", "±100", 270, footer_y);
+                ui_draw_keycap_hint(renderer, "Lên", "Nút quét", 380, footer_y, UITheme::ACCENT_GOLD);
+                ui_draw_keycap_hint(renderer, "B", "Trở lại", 495, footer_y);
+            }
+        }
     }
 
     draw_confirm_dialog(renderer);
@@ -2412,7 +2805,13 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
     int grid_start_x = 47;
     int grid_start_y = (int)(66 + anim_window_offset_y + 0.5f);
 
-    for (int i = 0; i < (int)new_game_files.size(); i++) {
+    int total_grid_rows = ((int)new_game_files.size() + num_cols - 1) / num_cols;
+    int start_row = std::max(0, (int)floor(anim_grid_scroll) - 1);
+    int end_row = std::min(total_grid_rows, (int)ceil(anim_grid_scroll) + 4);
+    int start_idx = start_row * num_cols;
+    int end_idx = std::min((int)new_game_files.size(), end_row * num_cols);
+
+    for (int i = start_idx; i < end_idx; i++) {
         int col = i % num_cols;
         int row = i / num_cols;
         
@@ -2420,37 +2819,36 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
         int y = (int)(grid_start_y + (row - anim_grid_scroll) * row_spacing + 0.5f);
 
         bool is_visible = (y + icon_size >= (int)(45 + anim_window_offset_y) && y <= (int)(360 + anim_window_offset_y));
+        if (!is_visible) continue;
 
-        if (is_visible && i < (int)new_game_textures.size()) {
-            if (new_game_textures[i] == nullptr) {
-                std::string bmp_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + new_game_names[i] + ".bmp";
-                if (!new_game_icon_requested[i]) {
-                    SDL_Surface* bmp = SDL_LoadBMP(bmp_path.c_str());
-                    if (bmp) {
-                        if (bmp->w > 0 && bmp->h > 0 && bmp->format != nullptr) {
-                            SDL_SetColorKey(bmp, SDL_TRUE, SDL_MapRGB(bmp->format, 255, 0, 255));
-                            new_game_textures[i] = SDL_CreateTextureFromSurface(renderer, bmp);
-                        }
-                        SDL_FreeSurface(bmp);
-                    } else {
-                        new_game_icon_requested[i] = true;
-                        new_game_icon_check_time[i] = SDL_GetTicks();
-                        new_game_icon_request_time[i] = SDL_GetTicks();
-                        sendCommandToJava(0x0D, i);
+        if (i < (int)new_game_textures.size() && new_game_textures[i] == nullptr) {
+            std::string bmp_path = "/mnt/mmc/MUOS/info/catalogue/Java J2ME/box/tmp/" + new_game_names[i] + ".bmp";
+            if (!new_game_icon_requested[i]) {
+                SDL_Surface* bmp = SDL_LoadBMP(bmp_path.c_str());
+                if (bmp) {
+                    if (bmp->w > 0 && bmp->h > 0 && bmp->format != nullptr) {
+                        SDL_SetColorKey(bmp, SDL_TRUE, SDL_MapRGB(bmp->format, 255, 0, 255));
+                        new_game_textures[i] = SDL_CreateTextureFromSurface(renderer, bmp);
                     }
+                    SDL_FreeSurface(bmp);
                 } else {
-                    Uint32 now = SDL_GetTicks();
-                    if (now - new_game_icon_request_time[i] <= 5000) {
-                        if (now - new_game_icon_check_time[i] >= 200) {
-                            new_game_icon_check_time[i] = now;
-                            SDL_Surface* bmp = SDL_LoadBMP(bmp_path.c_str());
-                            if (bmp) {
-                                if (bmp->w > 0 && bmp->h > 0 && bmp->format != nullptr) {
-                                    SDL_SetColorKey(bmp, SDL_TRUE, SDL_MapRGB(bmp->format, 255, 0, 255));
-                                    new_game_textures[i] = SDL_CreateTextureFromSurface(renderer, bmp);
-                                }
-                                SDL_FreeSurface(bmp);
+                    new_game_icon_requested[i] = true;
+                    new_game_icon_check_time[i] = SDL_GetTicks();
+                    new_game_icon_request_time[i] = SDL_GetTicks();
+                    sendCommandToJava(0x0D, i);
+                }
+            } else {
+                Uint32 now = SDL_GetTicks();
+                if (now - new_game_icon_request_time[i] <= 5000) {
+                    if (now - new_game_icon_check_time[i] >= 200) {
+                        new_game_icon_check_time[i] = now;
+                        SDL_Surface* bmp = SDL_LoadBMP(bmp_path.c_str());
+                        if (bmp) {
+                            if (bmp->w > 0 && bmp->h > 0 && bmp->format != nullptr) {
+                                SDL_SetColorKey(bmp, SDL_TRUE, SDL_MapRGB(bmp->format, 255, 0, 255));
+                                new_game_textures[i] = SDL_CreateTextureFromSurface(renderer, bmp);
                             }
+                            SDL_FreeSurface(bmp);
                         }
                     }
                 }
@@ -2493,7 +2891,6 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
     }
 
     // Vertical Scrollbar for Java Game Grid
-    int total_grid_rows = ((int)new_game_files.size() + num_cols - 1) / num_cols;
     if (total_grid_rows > 3) {
         ui_draw_scrollbar(renderer, 594, (int)(62 + anim_window_offset_y + 0.5f), 286, total_grid_rows, 3, anim_grid_scroll);
     }
@@ -2506,21 +2903,30 @@ void draw_new_game_menu_ui(SDL_Renderer* renderer) {
     ui_draw_rounded_border(renderer, info_bar, 8, UITheme::CARD_BORDER);
 
     if (selected_new_game_idx >= 0 && selected_new_game_idx < (int)new_game_names.size()) {
-        std::string sel_game_name = new_game_names[selected_new_game_idx];
-        std::string idx_str = "[" + std::to_string(selected_new_game_idx + 1) + "/" + std::to_string(new_game_names.size()) + "]";
-        int idx_w = get_string_width(renderer, idx_str, 1);
-        int idx_x = 44 + 552 - idx_w - 16;
-        draw_string(renderer, idx_str, idx_x, (int)(374 + anim_window_offset_y + 0.5f), 1, UITheme::TEXT_MUTED);
+        static int cached_sel_idx = -1;
+        static std::string cached_disp_name = "";
+        static std::string cached_idx_str = "";
+        static int cached_idx_x = 0;
 
-        // Calculate available space for game name so it never overlaps idx_str
-        int max_name_w = idx_x - 56 - 16;
-        while (sel_game_name.length() > 3 && get_string_width(renderer, sel_game_name + "...", 1) > max_name_w) {
-            utf8_pop_back(sel_game_name);
+        if (selected_new_game_idx != cached_sel_idx || cached_disp_name.empty()) {
+            cached_sel_idx = selected_new_game_idx;
+            cached_idx_str = "[" + std::to_string(selected_new_game_idx + 1) + "/" + std::to_string(new_game_names.size()) + "]";
+            int idx_w = get_string_width(renderer, cached_idx_str, 1);
+            cached_idx_x = 44 + 552 - idx_w - 16;
+
+            std::string sel_game_name = new_game_names[selected_new_game_idx];
+            int max_name_w = cached_idx_x - 56 - 16;
+            while (sel_game_name.length() > 3 && get_string_width(renderer, sel_game_name + "...", 1) > max_name_w) {
+                utf8_pop_back(sel_game_name);
+            }
+            if (sel_game_name != new_game_names[selected_new_game_idx]) {
+                sel_game_name += "...";
+            }
+            cached_disp_name = sel_game_name;
         }
-        if (sel_game_name != new_game_names[selected_new_game_idx]) {
-            sel_game_name += "...";
-        }
-        draw_string(renderer, sel_game_name, 56, (int)(374 + anim_window_offset_y + 0.5f), 1, UITheme::ACCENT_CYAN);
+
+        draw_string(renderer, cached_idx_str, cached_idx_x, (int)(374 + anim_window_offset_y + 0.5f), 1, UITheme::TEXT_MUTED);
+        draw_string(renderer, cached_disp_name, 56, (int)(374 + anim_window_offset_y + 0.5f), 1, UITheme::ACCENT_CYAN);
     }
 
     // Keycap Footer
@@ -2642,14 +3048,36 @@ void check_screenshot_trigger(SDL_Renderer* renderer) {
 					open_menu();
 					c_menuLevel = MENU_LEVEL_MAIN;
 					c_menuSelectedIndex = 1;
-				} else if (strcmp(cmd, "menu_display") == 0) {
+				} else if (strcmp(cmd, "menu_settings") == 0 || strcmp(cmd, "menu_display") == 0 || strcmp(cmd, "menu_controls") == 0) {
 					open_menu();
-					c_menuLevel = MENU_LEVEL_DISPLAY;
-					c_submenuDisplayIndex = 0;
-				} else if (strcmp(cmd, "menu_controls") == 0) {
+					c_menuLevel = MENU_LEVEL_SETTINGS;
+					c_submenuSettingsIndex = (strcmp(cmd, "menu_controls") == 0) ? 4 : 0;
+					anim_settings_scroll = 0.0f;
+				} else if (strcmp(cmd, "menu_cheat") == 0) {
 					open_menu();
-					c_menuLevel = MENU_LEVEL_CONTROLS;
-					c_submenuControlsIndex = 0;
+					load_cheat_fields();
+					c_menuLevel = MENU_LEVEL_CHEAT;
+					anim_window_offset_y = -8.0f;
+				} else if (strncmp(cmd, "cheat_first_scan_", 17) == 0) {
+					int val = atoi(cmd + 17);
+					execute_first_scan(val);
+				} else if (strncmp(cmd, "cheat_next_scan_", 16) == 0) {
+					int val = atoi(cmd + 16);
+					execute_next_scan(val);
+				} else if (strcmp(cmd, "cheat_reset") == 0) {
+					reset_cheat_search();
+				} else if (strncmp(cmd, "cheat_filter_edit_", 18) == 0) {
+					int val = atoi(cmd + 18);
+					c_cheatFilterEditing = true;
+					c_cheatTargetValue = val;
+				} else if (strcmp(cmd, "cheat_inc") == 0) {
+					if (!c_cheatCandidates.empty()) {
+						c_cheatCandidates[c_cheatSelectedIndex].value += 100;
+					}
+				} else if (strcmp(cmd, "cheat_apply") == 0) {
+					if (!c_cheatCandidates.empty()) {
+						apply_cheat_field(c_cheatSelectedIndex);
+					}
 				} else if (strcmp(cmd, "menu_new_games") == 0) {
 					open_menu();
 					new_game_menu_active = true;
@@ -2729,7 +3157,7 @@ void drawFrame(unsigned char *frame, SDL_Texture *mTexture,size_t pitch, SDL_Rec
 {
 	last_time = SDL_GetTicks();
 
-	float target_shift = vk_active ? ((display_height > 0 ? display_height : 480) / 4.0f) : 0.0f;
+	float target_shift = (vk_active && !vk_is_form_textbox) ? ((display_height > 0 ? display_height : 480) / 4.0f) : 0.0f;
 	anim_vk_shift_y += (target_shift - anim_vk_shift_y) * 0.35f;
 	if (fabs(target_shift - anim_vk_shift_y) < 0.5f) {
 		anim_vk_shift_y = target_shift;
@@ -2954,18 +3382,18 @@ void startStreaming()
 			anim_switcher_x = ui_lerp(anim_switcher_x, (float)c_switcherIndex, 20.0f, dt);
 
 			// Main menu row lerp
-			float target_menu_y = (c_menuSelectedIndex >= 1) ? (168.0f + (c_menuSelectedIndex - 1) * 42.0f) : 168.0f;
+			anim_main_menu_scroll = 0.0f;
+			float target_menu_y = (c_menuSelectedIndex >= 1) ? (168.0f + (c_menuSelectedIndex - 1) * 38.0f) : 168.0f;
 			float target_menu_alpha = (c_menuSelectedIndex >= 1) ? 1.0f : 0.0f;
 			anim_menu_y = ui_lerp(anim_menu_y, target_menu_y, 25.0f, dt);
 			anim_menu_alpha = ui_lerp(anim_menu_alpha, target_menu_alpha, 25.0f, dt);
 
-			// Submenu display lerp
-			float target_disp_y = 76.0f + c_submenuDisplayIndex * 56.0f;
-			anim_display_y = ui_lerp(anim_display_y, target_disp_y, 25.0f, dt);
-
-			// Submenu controls lerp
-			float target_ctrl_y = 100.0f + c_submenuControlsIndex * 56.0f;
-			anim_controls_y = ui_lerp(anim_controls_y, target_ctrl_y, 25.0f, dt);
+			// Settings submenu scroll lerp
+			float item_center = get_settings_raw_y(c_submenuSettingsIndex) + 17.0f;
+			float target_settings_scroll = item_center - 180.0f;
+			if (target_settings_scroll < 0.0f) target_settings_scroll = 0.0f;
+			if (target_settings_scroll > 20.0f) target_settings_scroll = 20.0f;
+			anim_settings_scroll = ui_lerp(anim_settings_scroll, target_settings_scroll, 18.0f, dt);
 
 			// Submenu RMS lerp
 			float target_rms_y = 100.0f + c_submenuRmsIndex * 64.0f;
@@ -2974,6 +3402,10 @@ void startStreaming()
 			// RMS list scroll lerp
 			float target_rms_scroll = (selected_rms_file_idx >= 6) ? (float)(selected_rms_file_idx - 5) : 0.0f;
 			anim_rms_list_scroll = ui_lerp(anim_rms_list_scroll, target_rms_scroll, 18.0f, dt);
+
+			// Cheat list scroll lerp
+			float target_cheat_scroll = (c_cheatSelectedIndex >= 6) ? (float)(c_cheatSelectedIndex - 5) : 0.0f;
+			anim_cheat_scroll = ui_lerp(anim_cheat_scroll, target_cheat_scroll, 18.0f, dt);
 
 			// New game grid lerp
 			int num_cols = 6;
@@ -3190,14 +3622,9 @@ void *startCapturing(void *args)
 												else if (key == M_DOWN) c_menuSelectedIndex = (c_menuSelectedIndex + 1) % 7;
 												else if (key == M_LEFT) handle_menu_change(false);
 												else if (key == M_RIGHT) handle_menu_change(true);
-											} else if (c_menuLevel == MENU_LEVEL_DISPLAY) {
-												if (key == M_UP) c_submenuDisplayIndex = (c_submenuDisplayIndex - 1 + 4) % 4;
-												else if (key == M_DOWN) c_submenuDisplayIndex = (c_submenuDisplayIndex + 1) % 4;
-												else if (key == M_LEFT) handle_menu_change(false);
-												else if (key == M_RIGHT) handle_menu_change(true);
-											} else if (c_menuLevel == MENU_LEVEL_CONTROLS) {
-												if (key == M_UP) c_submenuControlsIndex = (c_submenuControlsIndex - 1 + 4) % 4;
-												else if (key == M_DOWN) c_submenuControlsIndex = (c_submenuControlsIndex + 1) % 4;
+											} else if (c_menuLevel == MENU_LEVEL_SETTINGS) {
+												if (key == M_UP) c_submenuSettingsIndex = (c_submenuSettingsIndex - 1 + 8) % 8;
+												else if (key == M_DOWN) c_submenuSettingsIndex = (c_submenuSettingsIndex + 1) % 8;
 												else if (key == M_LEFT) handle_menu_change(false);
 												else if (key == M_RIGHT) handle_menu_change(true);
 											} else if (c_menuLevel == MENU_LEVEL_RMS) {
@@ -3208,6 +3635,23 @@ void *startCapturing(void *args)
 											} else if (c_menuLevel == MENU_LEVEL_RMS_LIST) {
 												if (key == M_UP) selected_rms_file_idx = std::max(0, selected_rms_file_idx - 1);
 												else if (key == M_DOWN) selected_rms_file_idx = std::min((int)c_rmsFilesList.size() - 1, selected_rms_file_idx + 1);
+											} else if (c_menuLevel == MENU_LEVEL_CHEAT) {
+												if (c_cheatScanCount == 0 || c_cheatFilterEditing) {
+													if (key == M_LEFT) c_cheatTargetValue -= 1;
+													else if (key == M_RIGHT) c_cheatTargetValue += 1;
+												} else if (c_cheatSelectedIndex < 0) {
+													if (key == M_LEFT) c_cheatSelectedIndex = -2;
+													else if (key == M_RIGHT) c_cheatSelectedIndex = -1;
+													else if (key == M_DOWN && !c_cheatCandidates.empty()) c_cheatSelectedIndex = 0;
+												} else {
+													if (key == M_UP) {
+														if (c_cheatSelectedIndex == 0) c_cheatSelectedIndex = -2;
+														else c_cheatSelectedIndex = std::max(0, c_cheatSelectedIndex - 1);
+													}
+													else if (key == M_DOWN && !c_cheatCandidates.empty()) c_cheatSelectedIndex = std::min((int)c_cheatCandidates.size() - 1, c_cheatSelectedIndex + 1);
+													else if (key == M_LEFT) handle_menu_change(false);
+													else if (key == M_RIGHT) handle_menu_change(true);
+												}
 											}
 										}
 									}
@@ -3523,19 +3967,18 @@ void *startCapturing(void *args)
 										} else if (c_menuSelectedIndex == 2) {
 											c_runInBackground = !c_runInBackground;
 										} else if (c_menuSelectedIndex == 3) {
-											c_menuLevel = MENU_LEVEL_DISPLAY;
-											c_submenuDisplayIndex = 0;
-											anim_display_y = 76.0f;
+											c_menuLevel = MENU_LEVEL_SETTINGS;
+											c_submenuSettingsIndex = 0;
+											anim_settings_scroll = 0.0f;
 											anim_window_offset_y = -8.0f;
 										} else if (c_menuSelectedIndex == 4) {
-											c_menuLevel = MENU_LEVEL_CONTROLS;
-											c_submenuControlsIndex = 0;
-											anim_controls_y = 100.0f;
-											anim_window_offset_y = -8.0f;
-										} else if (c_menuSelectedIndex == 5) {
 											c_menuLevel = MENU_LEVEL_RMS;
 											c_submenuRmsIndex = 0;
 											anim_rms_y = 100.0f;
+											anim_window_offset_y = -8.0f;
+										} else if (c_menuSelectedIndex == 5) {
+											load_cheat_fields();
+											c_menuLevel = MENU_LEVEL_CHEAT;
 											anim_window_offset_y = -8.0f;
 										} else if (c_menuSelectedIndex == 6) {
 											confirm_dialog_type = CONFIRM_EXIT_APP;
@@ -3554,47 +3997,30 @@ void *startCapturing(void *args)
 									} else if (key == M_select || key == M_B) {
 										request_cancel_menu = true;
 									}
-								} else if (c_menuLevel == MENU_LEVEL_DISPLAY) {
+								} else if (c_menuLevel == MENU_LEVEL_SETTINGS) {
 									if (key == M_UP) {
-										c_submenuDisplayIndex = (c_submenuDisplayIndex - 1 + 4) % 4;
+										c_submenuSettingsIndex = (c_submenuSettingsIndex - 1 + 8) % 8;
 									} else if (key == M_DOWN) {
-										c_submenuDisplayIndex = (c_submenuDisplayIndex + 1) % 4;
+										c_submenuSettingsIndex = (c_submenuSettingsIndex + 1) % 8;
 									} else if (key == M_LEFT) {
 										handle_menu_change(false);
 									} else if (key == M_RIGHT) {
 										handle_menu_change(true);
 									} else if (key == M_A) {
-										if (c_submenuDisplayIndex == 2) {
+										if (c_submenuSettingsIndex == 2) {
 											c_scaleQuality = 1 - c_scaleQuality;
-										}
-									} else if (key == M_start) {
-										request_apply_menu = true;
-									} else if (key == M_select || key == M_B) {
-										c_menuLevel = MENU_LEVEL_MAIN;
-										anim_window_offset_y = 8.0f;
-									}
-								} else if (c_menuLevel == MENU_LEVEL_CONTROLS) {
-									if (key == M_UP) {
-										c_submenuControlsIndex = (c_submenuControlsIndex - 1 + 4) % 4;
-									} else if (key == M_DOWN) {
-										c_submenuControlsIndex = (c_submenuControlsIndex + 1) % 4;
-									} else if (key == M_LEFT) {
-										handle_menu_change(false);
-									} else if (key == M_RIGHT) {
-										handle_menu_change(true);
-									} else if (key == M_A) {
-										if (c_submenuControlsIndex == 0) {
+										} else if (c_submenuSettingsIndex == 4 || c_submenuSettingsIndex == 5) {
 											handle_menu_change(true);
-										} else if (c_submenuControlsIndex == 1) {
-											handle_menu_change(true);
-										} else if (c_submenuControlsIndex == 2) {
+										} else if (c_submenuSettingsIndex == 6) {
 											request_apply_menu = true;
 											sendCommandToJava(0x0A, 0);
-										} else if (c_submenuControlsIndex == 3) {
+										} else if (c_submenuSettingsIndex == 7) {
 											c_showKey = !c_showKey;
+										} else {
+											handle_menu_change(true);
 										}
 									} else if (key == M_start) {
-										if (c_submenuControlsIndex == 2) {
+										if (c_submenuSettingsIndex == 6) {
 											request_apply_menu = true;
 											sendCommandToJava(0x0A, 0);
 										} else {
@@ -3668,6 +4094,101 @@ void *startCapturing(void *args)
 									} else if (key == M_select || key == M_B) {
 										c_menuLevel = MENU_LEVEL_RMS;
 										anim_window_offset_y = 8.0f;
+									}
+								} else if (c_menuLevel == MENU_LEVEL_CHEAT) {
+									if (c_cheatScanCount == 0) {
+										if (key == M_LEFT) {
+											c_cheatTargetValue -= 1;
+										} else if (key == M_RIGHT) {
+											c_cheatTargetValue += 1;
+										} else if (key == M_L) {
+											c_cheatTargetValue -= 100;
+										} else if (key == M_R) {
+											c_cheatTargetValue += 100;
+										} else if (key == M_X) {
+											c_cheatTargetValue -= 1000;
+										} else if (key == M_Y) {
+											c_cheatTargetValue += 1000;
+										} else if (key == M_A) {
+											execute_first_scan(c_cheatTargetValue);
+										} else if (key == M_B) {
+											c_menuLevel = MENU_LEVEL_MAIN;
+											anim_window_offset_y = 8.0f;
+										}
+									} else if (c_cheatFilterEditing) {
+										if (key == M_LEFT) {
+											c_cheatTargetValue -= 1;
+										} else if (key == M_RIGHT) {
+											c_cheatTargetValue += 1;
+										} else if (key == M_L) {
+											c_cheatTargetValue -= 100;
+										} else if (key == M_R) {
+											c_cheatTargetValue += 100;
+										} else if (key == M_X) {
+											c_cheatTargetValue -= 1000;
+										} else if (key == M_Y) {
+											c_cheatTargetValue += 1000;
+										} else if (key == M_A) {
+											execute_next_scan(c_cheatTargetValue);
+										} else if (key == M_select || key == M_B) {
+											c_cheatFilterEditing = false;
+										}
+									} else if (c_cheatSelectedIndex < 0) {
+										if (key == M_LEFT) {
+											c_cheatSelectedIndex = -2;
+										} else if (key == M_RIGHT) {
+											c_cheatSelectedIndex = -1;
+										} else if (key == M_DOWN) {
+											if (!c_cheatCandidates.empty()) c_cheatSelectedIndex = 0;
+										} else if (key == M_A) {
+											if (c_cheatSelectedIndex == -2) {
+												if (!c_cheatCandidates.empty()) c_cheatTargetValue = c_cheatCandidates[0].value;
+												c_cheatFilterEditing = true;
+											} else if (c_cheatSelectedIndex == -1) {
+												reset_cheat_search();
+											}
+										} else if (key == M_B) {
+											c_menuLevel = MENU_LEVEL_MAIN;
+											anim_window_offset_y = 8.0f;
+										}
+									} else {
+										if (key == M_UP) {
+											if (c_cheatSelectedIndex == 0) c_cheatSelectedIndex = -2;
+											else if (!c_cheatCandidates.empty()) c_cheatSelectedIndex = std::max(0, c_cheatSelectedIndex - 1);
+										} else if (key == M_DOWN) {
+											if (!c_cheatCandidates.empty()) c_cheatSelectedIndex = std::min((int)c_cheatCandidates.size() - 1, c_cheatSelectedIndex + 1);
+										} else if (key == M_LEFT) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												c_cheatCandidates[c_cheatSelectedIndex].value -= 1;
+											}
+										} else if (key == M_RIGHT) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												c_cheatCandidates[c_cheatSelectedIndex].value += 1;
+											}
+										} else if (key == M_L) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												c_cheatCandidates[c_cheatSelectedIndex].value -= 100;
+											}
+										} else if (key == M_R) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												c_cheatCandidates[c_cheatSelectedIndex].value += 100;
+											}
+										} else if (key == M_X) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												c_cheatCandidates[c_cheatSelectedIndex].value -= 1000;
+											}
+										} else if (key == M_Y) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												c_cheatCandidates[c_cheatSelectedIndex].value += 1000;
+											}
+										} else if (key == M_A) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												apply_cheat_field(c_cheatSelectedIndex);
+											}
+										} else if (key == M_B) {
+											c_menuLevel = MENU_LEVEL_MAIN;
+											anim_window_offset_y = 8.0f;
+										}
 									}
 								}
 							}
@@ -4091,19 +4612,18 @@ void *startCapturing(void *args)
 										} else if (c_menuSelectedIndex == 2) {
 											c_runInBackground = !c_runInBackground;
 										} else if (c_menuSelectedIndex == 3) {
-											c_menuLevel = MENU_LEVEL_DISPLAY;
-											c_submenuDisplayIndex = 0;
-											anim_display_y = 76.0f;
+											c_menuLevel = MENU_LEVEL_SETTINGS;
+											c_submenuSettingsIndex = 0;
+											anim_settings_scroll = 0.0f;
 											anim_window_offset_y = -8.0f;
 										} else if (c_menuSelectedIndex == 4) {
-											c_menuLevel = MENU_LEVEL_CONTROLS;
-											c_submenuControlsIndex = 0;
-											anim_controls_y = 100.0f;
-											anim_window_offset_y = -8.0f;
-										} else if (c_menuSelectedIndex == 5) {
 											c_menuLevel = MENU_LEVEL_RMS;
 											c_submenuRmsIndex = 0;
 											anim_rms_y = 100.0f;
+											anim_window_offset_y = -8.0f;
+										} else if (c_menuSelectedIndex == 5) {
+											load_cheat_fields();
+											c_menuLevel = MENU_LEVEL_CHEAT;
 											anim_window_offset_y = -8.0f;
 										} else if (c_menuSelectedIndex == 6) {
 											confirm_dialog_type = CONFIRM_EXIT_APP;
@@ -4112,42 +4632,27 @@ void *startCapturing(void *args)
 									} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
 										request_cancel_menu = true;
 									}
-								} else if (c_menuLevel == MENU_LEVEL_DISPLAY) {
+								} else if (c_menuLevel == MENU_LEVEL_SETTINGS) {
 									if (key == SDLK_UP) {
-										c_submenuDisplayIndex = (c_submenuDisplayIndex - 1 + 4) % 4;
+										c_submenuSettingsIndex = (c_submenuSettingsIndex - 1 + 8) % 8;
 									} else if (key == SDLK_DOWN) {
-										c_submenuDisplayIndex = (c_submenuDisplayIndex + 1) % 4;
+										c_submenuSettingsIndex = (c_submenuSettingsIndex + 1) % 8;
 									} else if (key == SDLK_LEFT) {
 										handle_menu_change(false);
 									} else if (key == SDLK_RIGHT) {
 										handle_menu_change(true);
 									} else if (key == SDLK_RETURN) {
-										if (c_submenuDisplayIndex == 2) {
+										if (c_submenuSettingsIndex == 2) {
 											c_scaleQuality = 1 - c_scaleQuality;
-										}
-									} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
-										c_menuLevel = MENU_LEVEL_MAIN;
-										anim_window_offset_y = 8.0f;
-									}
-								} else if (c_menuLevel == MENU_LEVEL_CONTROLS) {
-									if (key == SDLK_UP) {
-										c_submenuControlsIndex = (c_submenuControlsIndex - 1 + 4) % 4;
-									} else if (key == SDLK_DOWN) {
-										c_submenuControlsIndex = (c_submenuControlsIndex + 1) % 4;
-									} else if (key == SDLK_LEFT) {
-										handle_menu_change(false);
-									} else if (key == SDLK_RIGHT) {
-										handle_menu_change(true);
-									} else if (key == SDLK_RETURN) {
-										if (c_submenuControlsIndex == 0) {
+										} else if (c_submenuSettingsIndex == 4 || c_submenuSettingsIndex == 5) {
 											handle_menu_change(true);
-										} else if (c_submenuControlsIndex == 1) {
-											handle_menu_change(true);
-										} else if (c_submenuControlsIndex == 2) {
+										} else if (c_submenuSettingsIndex == 6) {
 											request_apply_menu = true;
 											sendCommandToJava(0x0A, 0);
-										} else if (c_submenuControlsIndex == 3) {
+										} else if (c_submenuSettingsIndex == 7) {
 											c_showKey = !c_showKey;
+										} else {
+											handle_menu_change(true);
 										}
 									} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
 										c_menuLevel = MENU_LEVEL_MAIN;
@@ -4217,6 +4722,76 @@ void *startCapturing(void *args)
 									} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
 										c_menuLevel = MENU_LEVEL_RMS;
 										anim_window_offset_y = 8.0f;
+									}
+								} else if (c_menuLevel == MENU_LEVEL_CHEAT) {
+									if (c_cheatScanCount == 0) {
+										if (key == SDLK_LEFT) { c_cheatTargetValue -= 1; }
+										else if (key == SDLK_RIGHT) { c_cheatTargetValue += 1; }
+										else if (key == SDLK_PAGEUP) { c_cheatTargetValue -= 100; }
+										else if (key == SDLK_PAGEDOWN) { c_cheatTargetValue += 100; }
+										else if (key == SDLK_RETURN || key == SDLK_SPACE) {
+											execute_first_scan(c_cheatTargetValue);
+										}
+										else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
+											c_menuLevel = MENU_LEVEL_MAIN;
+											anim_window_offset_y = 8.0f;
+										}
+									} else if (c_cheatFilterEditing) {
+										if (key == SDLK_LEFT) { c_cheatTargetValue -= 1; }
+										else if (key == SDLK_RIGHT) { c_cheatTargetValue += 1; }
+										else if (key == SDLK_PAGEUP) { c_cheatTargetValue -= 100; }
+										else if (key == SDLK_PAGEDOWN) { c_cheatTargetValue += 100; }
+										else if (key == SDLK_RETURN || key == SDLK_SPACE) {
+											execute_next_scan(c_cheatTargetValue);
+										}
+										else if (key == SDLK_TAB || key == SDLK_ESCAPE || key == SDLK_RCTRL) {
+											c_cheatFilterEditing = false;
+										}
+									} else if (c_cheatSelectedIndex < 0) {
+										if (key == SDLK_LEFT) { c_cheatSelectedIndex = -2; }
+										else if (key == SDLK_RIGHT) { c_cheatSelectedIndex = -1; }
+										else if (key == SDLK_DOWN && !c_cheatCandidates.empty()) { c_cheatSelectedIndex = 0; }
+										else if (key == SDLK_RETURN || key == SDLK_SPACE) {
+											if (c_cheatSelectedIndex == -2) {
+												if (!c_cheatCandidates.empty()) c_cheatTargetValue = c_cheatCandidates[0].value;
+												c_cheatFilterEditing = true;
+											} else if (c_cheatSelectedIndex == -1) {
+												reset_cheat_search();
+											}
+										} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
+											c_menuLevel = MENU_LEVEL_MAIN;
+											anim_window_offset_y = 8.0f;
+										}
+									} else {
+										if (key == SDLK_UP) {
+											if (c_cheatSelectedIndex == 0) c_cheatSelectedIndex = -2;
+											else if (!c_cheatCandidates.empty()) c_cheatSelectedIndex = std::max(0, c_cheatSelectedIndex - 1);
+										} else if (key == SDLK_DOWN) {
+											if (!c_cheatCandidates.empty()) c_cheatSelectedIndex = std::min((int)c_cheatCandidates.size() - 1, c_cheatSelectedIndex + 1);
+										} else if (key == SDLK_LEFT) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												c_cheatCandidates[c_cheatSelectedIndex].value -= 1;
+											}
+										} else if (key == SDLK_RIGHT) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												c_cheatCandidates[c_cheatSelectedIndex].value += 1;
+											}
+										} else if (key == SDLK_PAGEUP) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												c_cheatCandidates[c_cheatSelectedIndex].value -= 100;
+											}
+										} else if (key == SDLK_PAGEDOWN) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												c_cheatCandidates[c_cheatSelectedIndex].value += 100;
+											}
+										} else if (key == SDLK_RETURN || key == SDLK_SPACE) {
+											if (!c_cheatCandidates.empty() && c_cheatSelectedIndex >= 0 && c_cheatSelectedIndex < (int)c_cheatCandidates.size()) {
+												apply_cheat_field(c_cheatSelectedIndex);
+											}
+										} else if (key == SDLK_RCTRL || key == SDLK_ESCAPE) {
+											c_menuLevel = MENU_LEVEL_MAIN;
+											anim_window_offset_y = 8.0f;
+										}
 									}
 								}
 							}

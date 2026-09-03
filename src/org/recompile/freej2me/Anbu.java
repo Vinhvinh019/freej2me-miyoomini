@@ -18,6 +18,10 @@ package org.recompile.freej2me;
 
 //import javax.sound.midi.*;
 import org.recompile.mobile.*;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import javax.microedition.lcdui.Display;
+import javax.microedition.lcdui.Displayable;
 
 import java.awt.Image;
 import java.awt.Canvas;
@@ -2051,6 +2055,175 @@ public class Anbu {
 				}).start();
 				break;
 
+			case 0x16: // CMD_CHEAT_GET_FIELDS
+				new Thread(new Runnable() {
+					public void run() {
+						try {
+							String jarPath = "";
+							ClassLoader loader = null;
+							int activeIdx = org.recompile.mobile.Mobile.activeSessionIndex;
+							if (activeIdx >= 0 && activeIdx < org.recompile.mobile.Mobile.sessions.size()) {
+								Mobile.GameSession sess = org.recompile.mobile.Mobile.sessions.get(activeIdx);
+								jarPath = sess.jarPath;
+								loader = sess.loader;
+							}
+							if ((jarPath == null || jarPath.isEmpty()) && Mobile.getPlatform() != null) {
+								jarPath = Mobile.getPlatform().originalJarUrl;
+								loader = Mobile.getPlatform().loader;
+							}
+
+							File tmpOut = new File("/tmp/freej2me_cheat_fields.tmp");
+							int count = 0;
+							try (java.io.PrintWriter pw = new java.io.PrintWriter(new java.io.FileWriter(tmpOut))) {
+								java.util.List<String> lines = new java.util.ArrayList<>();
+								java.util.Set<Object> visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+								java.util.Set<String> seenIds = new java.util.HashSet<>();
+
+								// 1. Scan current screen instance & referenced live objects
+								Display disp = Mobile.getActiveDisplay();
+								Displayable cur = (disp != null) ? disp.getCurrent() : null;
+								if (cur != null) {
+									exploreObject("Screen", cur, 0, lines, visited, seenIds);
+								}
+
+								// 2. Scan active MIDlet instance & referenced live objects
+								if (loader instanceof org.recompile.mobile.MIDletLoader) {
+									Object mainInst = ((org.recompile.mobile.MIDletLoader) loader).mainInst;
+									if (mainInst != null) {
+										exploreObject("App", mainInst, 0, lines, visited, seenIds);
+									}
+								} else if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+									Object mainInst = Mobile.getPlatform().loader.mainInst;
+									if (mainInst != null) {
+										exploreObject("App", mainInst, 0, lines, visited, seenIds);
+									}
+								}
+
+								// 3. Scan static fields & static singleton live objects in JAR
+								if (jarPath != null && !jarPath.isEmpty() && loader != null) {
+									File jarFile = new File(jarPath);
+									if (jarFile.exists()) {
+										try (java.util.jar.JarFile jf = new java.util.jar.JarFile(jarFile)) {
+											java.util.Enumeration<java.util.jar.JarEntry> entries = jf.entries();
+											while (entries.hasMoreElements()) {
+												java.util.jar.JarEntry entry = entries.nextElement();
+												String name = entry.getName();
+												if (name.endsWith(".class") &&
+													!name.startsWith("javax/") &&
+													!name.startsWith("java/") &&
+													!name.startsWith("org/recompile/") &&
+													!name.startsWith("org/microemu/") &&
+													!name.startsWith("com/sun/")) {
+													String className = name.substring(0, name.length() - 6).replace('/', '.');
+													try {
+														Class<?> cls = Class.forName(className, false, loader);
+														for (Field f : cls.getDeclaredFields()) {
+															int mods = f.getModifiers();
+															if (Modifier.isStatic(mods) && !Modifier.isFinal(mods)) {
+																Class<?> ft = f.getType();
+																if (ft == int.class) {
+																	f.setAccessible(true);
+																	try {
+																		String fId = className + "#" + f.getName();
+																		if (seenIds.add(fId)) lines.add(fId + "|" + f.getInt(null) + "|i");
+																	} catch (Throwable t) {}
+																} else if (ft == short.class) {
+																	f.setAccessible(true);
+																	try {
+																		String fId = className + "#" + f.getName();
+																		if (seenIds.add(fId)) lines.add(fId + "|" + f.getShort(null) + "|s");
+																	} catch (Throwable t) {}
+																} else if (ft == byte.class) {
+																	f.setAccessible(true);
+																	try {
+																		String fId = className + "#" + f.getName();
+																		if (seenIds.add(fId)) lines.add(fId + "|" + f.getByte(null) + "|b");
+																	} catch (Throwable t) {}
+																} else if (!ft.isPrimitive() && !ft.getName().startsWith("java.") && !ft.getName().startsWith("javax.")) {
+																	f.setAccessible(true);
+																	try {
+																		Object staticObj = f.get(null);
+																		if (staticObj != null) {
+																			exploreObject(className + "." + f.getName(), staticObj, 0, lines, visited, seenIds);
+																		}
+																	} catch (Throwable t) {}
+																}
+															}
+														}
+													} catch (Throwable t) {}
+												}
+											}
+										}
+									}
+								}
+								count = lines.size();
+								pw.println(count);
+								for (String l : lines) {
+									pw.println(l);
+								}
+								pw.flush();
+							}
+							File finalOut = new File("/tmp/freej2me_cheat_fields");
+							finalOut.delete();
+							tmpOut.renameTo(finalOut);
+							System.out.println("[Cheat] Dumped " + count + " unique non-final fields from: " + jarPath);
+						} catch (Throwable t) {
+							System.err.println("[Cheat] Error dumping fields: " + t.getMessage());
+							t.printStackTrace();
+						}
+					}
+				}).start();
+				break;
+
+			case 0x17: // CMD_CHEAT_SET_FIELD
+				new Thread(new Runnable() {
+					public void run() {
+						try {
+							File setFile = new File("/tmp/freej2me_cheat_set");
+							if (!setFile.exists()) return;
+							String fullTarget = null;
+							int newVal = 0;
+							try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(setFile))) {
+								String line = br.readLine();
+								if (line != null && !line.trim().isEmpty()) {
+									line = line.trim();
+									String[] parts = line.split("\\|");
+									if (parts.length >= 2) {
+										fullTarget = parts[0];
+										newVal = Integer.parseInt(parts[1]);
+									}
+								}
+							}
+							if (fullTarget != null) {
+								ClassLoader loader = null;
+								int activeIdx = org.recompile.mobile.Mobile.activeSessionIndex;
+								if (activeIdx >= 0 && activeIdx < org.recompile.mobile.Mobile.sessions.size()) {
+									loader = org.recompile.mobile.Mobile.sessions.get(activeIdx).loader;
+								}
+								if (loader == null && Mobile.getPlatform() != null) {
+									loader = Mobile.getPlatform().loader;
+								}
+								if (loader == null) {
+									Display disp = Mobile.getActiveDisplay();
+									Displayable cur = (disp != null) ? disp.getCurrent() : null;
+									if (cur != null) loader = cur.getClass().getClassLoader();
+								}
+
+								boolean applied = setCheatField(fullTarget, newVal, loader);
+								if (applied) {
+									System.out.println("[Cheat] Successfully applied: " + fullTarget + " = " + newVal);
+								} else {
+									System.err.println("[Cheat] Failed to apply: " + fullTarget);
+								}
+							}
+						} catch (Throwable t) {
+							System.err.println("[Cheat] Error in CMD_CHEAT_SET_FIELD: " + t.getMessage());
+							t.printStackTrace();
+						}
+					}
+				}).start();
+				break;
+
 			case 0x20: // CMD_LEFT_JOY_X
 				leftJoyX = (value << 8) >> 8;
 				break;
@@ -2149,5 +2322,247 @@ public class Anbu {
 	 * }
 	 * }).start();
 	 * }
-	 * }
-	 */}
+	 */
+
+	private static void exploreObject(String path, Object obj, int depth, java.util.List<String> lines, java.util.Set<Object> visited, java.util.Set<String> seenIds) {
+		if (obj == null || depth > 2) return;
+		if (!visited.add(obj)) return;
+
+		Class<?> c = obj.getClass();
+		while (c != null && !c.getName().startsWith("java.") && !c.getName().startsWith("javax.") && !c.getName().startsWith("org.recompile.")) {
+			for (Field f : c.getDeclaredFields()) {
+				int mods = f.getModifiers();
+				if (Modifier.isStatic(mods) || Modifier.isFinal(mods)) continue;
+				try {
+					f.setAccessible(true);
+					Class<?> ft = f.getType();
+					String fieldName = (c == obj.getClass()) ? f.getName() : (c.getSimpleName() + "." + f.getName());
+					String fieldId = path + "#" + fieldName;
+					if (ft == int.class) {
+						if (seenIds.add(fieldId)) lines.add(fieldId + "|" + f.getInt(obj) + "|i");
+					} else if (ft == short.class) {
+						if (seenIds.add(fieldId)) lines.add(fieldId + "|" + f.getShort(obj) + "|s");
+					} else if (ft == byte.class) {
+						if (seenIds.add(fieldId)) lines.add(fieldId + "|" + f.getByte(obj) + "|b");
+					} else if (depth < 2) {
+						if (ft.isArray()) {
+							if (ft == int[].class) {
+								int[] arr = (int[]) f.get(obj);
+								if (arr != null) {
+									int lim = Math.min(arr.length, 30);
+									for (int k = 0; k < lim; k++) {
+										String arrId = fieldId + "[" + k + "]";
+										if (seenIds.add(arrId)) lines.add(arrId + "|" + arr[k] + "|i");
+									}
+								}
+							} else if (ft == short[].class) {
+								short[] arr = (short[]) f.get(obj);
+								if (arr != null) {
+									int lim = Math.min(arr.length, 30);
+									for (int k = 0; k < lim; k++) {
+										String arrId = fieldId + "[" + k + "]";
+										if (seenIds.add(arrId)) lines.add(arrId + "|" + arr[k] + "|s");
+									}
+								}
+							} else if (ft == byte[].class) {
+								byte[] arr = (byte[]) f.get(obj);
+								if (arr != null) {
+									int lim = Math.min(arr.length, 30);
+									for (int k = 0; k < lim; k++) {
+										String arrId = fieldId + "[" + k + "]";
+										if (seenIds.add(arrId)) lines.add(arrId + "|" + arr[k] + "|b");
+									}
+								}
+							}
+						} else {
+							String typeName = ft.getName();
+							if (!typeName.startsWith("java.") && !typeName.startsWith("javax.") && !typeName.startsWith("org.recompile.")) {
+								Object child = f.get(obj);
+								if (child != null) {
+									exploreObject(path + "." + f.getName(), child, depth + 1, lines, visited, seenIds);
+								}
+							}
+						}
+					}
+				} catch (Throwable t) {}
+			}
+			c = c.getSuperclass();
+		}
+	}
+
+	private static Field findField(Class<?> c, String targetClassSimpleName, String name) {
+		while (c != null && !c.getName().startsWith("java.") && !c.getName().startsWith("javax.")) {
+			if (targetClassSimpleName == null || c.getSimpleName().equals(targetClassSimpleName)) {
+				try {
+					Field f = c.getDeclaredField(name);
+					if (f != null) return f;
+				} catch (NoSuchFieldException e) {
+					if (targetClassSimpleName != null) break;
+				}
+			}
+			c = c.getSuperclass();
+		}
+		return null;
+	}
+
+	private static Object getFieldVal(Object target, String name) {
+		if (target == null) return null;
+		Field f = findField(target.getClass(), null, name);
+		if (f != null) {
+			try {
+				f.setAccessible(true);
+				return f.get(target);
+			} catch (Throwable t) {}
+		}
+		return null;
+	}
+
+	private static boolean setCheatField(String fullTarget, int newVal, ClassLoader loader) {
+		int hashIdx = fullTarget.indexOf('#');
+		if (hashIdx < 0) return false;
+		String path = fullTarget.substring(0, hashIdx);
+		String fieldExpr = fullTarget.substring(hashIdx + 1);
+
+		int arrayIdx = -1;
+		String fName = fieldExpr;
+		int brOpen = fieldExpr.indexOf('[');
+		int brClose = fieldExpr.indexOf(']');
+		if (brOpen >= 0 && brClose > brOpen) {
+			try {
+				arrayIdx = Integer.parseInt(fieldExpr.substring(brOpen + 1, brClose));
+				fName = fieldExpr.substring(0, brOpen);
+			} catch (Throwable t) {}
+		}
+
+		String targetClassSimpleName = null;
+		int dotInField = fName.indexOf('.');
+		if (dotInField >= 0) {
+			targetClassSimpleName = fName.substring(0, dotInField);
+			fName = fName.substring(dotInField + 1);
+		}
+
+		// 1. Check if path starts from Screen
+		if ("Screen".equals(path) || path.startsWith("Screen.")) {
+			Display disp = Mobile.getActiveDisplay();
+			Object obj = (disp != null) ? disp.getCurrent() : null;
+			if (obj == null) return false;
+			if (path.length() > 7) {
+				String[] subTokens = path.substring(7).split("\\.");
+				for (String tok : subTokens) {
+					obj = getFieldVal(obj, tok);
+					if (obj == null) return false;
+				}
+			}
+			return applyValueToObjectField(obj, targetClassSimpleName, fName, arrayIdx, newVal);
+		}
+
+		// 2. Check if path starts from App
+		if ("App".equals(path) || path.startsWith("App.")) {
+			Object obj = null;
+			if (loader instanceof org.recompile.mobile.MIDletLoader) {
+				obj = ((org.recompile.mobile.MIDletLoader) loader).mainInst;
+			}
+			if (obj == null && Mobile.getPlatform() != null && Mobile.getPlatform().loader != null) {
+				obj = Mobile.getPlatform().loader.mainInst;
+			}
+			if (obj == null) return false;
+			if (path.length() > 4) {
+				String[] subTokens = path.substring(4).split("\\.");
+				for (String tok : subTokens) {
+					obj = getFieldVal(obj, tok);
+					if (obj == null) return false;
+				}
+			}
+			return applyValueToObjectField(obj, targetClassSimpleName, fName, arrayIdx, newVal);
+		}
+
+		// 3. Static class or static object reference in class
+		if (loader != null) {
+			String[] tokens = path.split("\\.");
+			Class<?> cls = null;
+			int classTokenCount = 0;
+			for (int i = tokens.length; i >= 1; i--) {
+				StringBuilder sb = new StringBuilder();
+				for (int j = 0; j < i; j++) {
+					if (j > 0) sb.append(".");
+					sb.append(tokens[j]);
+				}
+				try {
+					cls = Class.forName(sb.toString(), false, loader);
+					classTokenCount = i;
+					break;
+				} catch (Throwable t) {}
+			}
+
+			if (cls != null) {
+				if (classTokenCount == tokens.length) {
+					return applyValueToStaticField(cls, targetClassSimpleName, fName, arrayIdx, newVal);
+				} else {
+					Object obj = null;
+					Field sf = findField(cls, null, tokens[classTokenCount]);
+					if (sf != null && Modifier.isStatic(sf.getModifiers())) {
+						try {
+							sf.setAccessible(true);
+							obj = sf.get(null);
+						} catch (Throwable t) {}
+					}
+					if (obj != null) {
+						for (int k = classTokenCount + 1; k < tokens.length; k++) {
+							obj = getFieldVal(obj, tokens[k]);
+							if (obj == null) break;
+						}
+						if (obj != null) {
+							return applyValueToObjectField(obj, targetClassSimpleName, fName, arrayIdx, newVal);
+						}
+					}
+				}
+			}
+		}
+
+		return false;
+	}
+
+	private static boolean applyValueToObjectField(Object obj, String targetClassSimpleName, String fName, int arrayIdx, int newVal) {
+		if (obj == null) return false;
+		Field f = findField(obj.getClass(), targetClassSimpleName, fName);
+		if (f == null || Modifier.isFinal(f.getModifiers())) return false;
+		try {
+			f.setAccessible(true);
+			if (arrayIdx >= 0) {
+				Object arr = f.get(obj);
+				if (arr instanceof int[]) { ((int[]) arr)[arrayIdx] = newVal; return true; }
+				if (arr instanceof short[]) { ((short[]) arr)[arrayIdx] = (short) newVal; return true; }
+				if (arr instanceof byte[]) { ((byte[]) arr)[arrayIdx] = (byte) newVal; return true; }
+			} else {
+				if (f.getType() == byte.class) { f.setByte(obj, (byte) newVal); return true; }
+				if (f.getType() == short.class) { f.setShort(obj, (short) newVal); return true; }
+				if (f.getType() == int.class) { f.setInt(obj, newVal); return true; }
+			}
+		} catch (Throwable t) {
+			System.err.println("[Cheat] Error setting object field " + fName + ": " + t);
+		}
+		return false;
+	}
+
+	private static boolean applyValueToStaticField(Class<?> cls, String targetClassSimpleName, String fName, int arrayIdx, int newVal) {
+		if (cls == null) return false;
+		Field f = findField(cls, targetClassSimpleName, fName);
+		if (f == null || !Modifier.isStatic(f.getModifiers()) || Modifier.isFinal(f.getModifiers())) return false;
+		try {
+			f.setAccessible(true);
+			if (arrayIdx >= 0) {
+				Object arr = f.get(null);
+				if (arr instanceof int[]) { ((int[]) arr)[arrayIdx] = newVal; return true; }
+				if (arr instanceof short[]) { ((short[]) arr)[arrayIdx] = (short) newVal; return true; }
+				if (arr instanceof byte[]) { ((byte[]) arr)[arrayIdx] = (byte) newVal; return true; }
+			} else {
+				if (f.getType() == byte.class) { f.setByte(null, (byte) newVal); return true; }
+				if (f.getType() == short.class) { f.setShort(null, (short) newVal); return true; }
+				if (f.getType() == int.class) { f.setInt(null, newVal); return true; }
+			}
+		} catch (Throwable t) {
+			System.err.println("[Cheat] Error setting static field " + fName + ": " + t);
+		}
+		return false;
+	}
+}
