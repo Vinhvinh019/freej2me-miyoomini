@@ -24,7 +24,7 @@ Kỹ năng này hướng dẫn các Agent trong mọi phiên làm việc cách s
 ### Bước 1: Build Mã Nguồn
 - **Khi chỉnh sửa file C++ (`cpp/sdl2/`)**:
   ```bash
-  wsl bash -c "cd /mnt/d/GitHub/freej2me-miyoomini/cpp/sdl2 && aarch64-linux-gnu-g++ -std=c++14 -DHAS_SDL_TTF=1 -fPIC -O3 -fno-strict-aliasing -march=armv8-a+crc -mtune=cortex-a53 -L./lib_arm64 rg35xxH.cpp sdl2_core.cpp cJSON.c -lSDL2 -lSDL2_ttf -lpthread -o sdl_interface"
+  wsl bash -c "cd /mnt/d/GitHub/freej2me-miyoomini/cpp/sdl2 && aarch64-linux-gnu-g++ -std=c++14 -DHAS_SDL_TTF=1 -fPIC -O3 -fno-strict-aliasing -march=armv8-a+crc -mtune=cortex-a53 -L./lib_arm64 rg35xxH.cpp sdl2_core.cpp -lSDL2 -lSDL2_ttf -lpthread -o sdl_interface"
   ```
 - **Khi chỉnh sửa file Java (`src/`)**:
   ```powershell

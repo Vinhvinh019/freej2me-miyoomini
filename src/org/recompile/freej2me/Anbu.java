@@ -2127,6 +2127,12 @@ public class Anbu {
 																		String fId = className + "#" + f.getName();
 																		if (seenIds.add(fId)) lines.add(fId + "|" + f.getInt(null) + "|i");
 																	} catch (Throwable t) {}
+																} else if (ft == long.class) {
+																	f.setAccessible(true);
+																	try {
+																		String fId = className + "#" + f.getName();
+																		if (seenIds.add(fId)) lines.add(fId + "|" + (int)f.getLong(null) + "|l");
+																	} catch (Throwable t) {}
 																} else if (ft == short.class) {
 																	f.setAccessible(true);
 																	try {
@@ -2139,19 +2145,24 @@ public class Anbu {
 																		String fId = className + "#" + f.getName();
 																		if (seenIds.add(fId)) lines.add(fId + "|" + f.getByte(null) + "|b");
 																	} catch (Throwable t) {}
-																} else if (!ft.isPrimitive() && !ft.getName().startsWith("java.") && !ft.getName().startsWith("javax.")) {
-																	f.setAccessible(true);
-																	try {
-																		Object staticObj = f.get(null);
-																		if (staticObj != null) {
-																			exploreObject(className + "." + f.getName(), staticObj, 0, lines, visited, seenIds);
-																		}
-																	} catch (Throwable t) {}
+																} else if (!ft.isPrimitive()) {
+																	String ftName = ft.getName();
+																	boolean isAllowed = "java.util.Vector".equals(ftName) || "java.util.Hashtable".equals(ftName) || (!ftName.startsWith("java.") && !ftName.startsWith("javax."));
+																	if (isAllowed) {
+																		f.setAccessible(true);
+																		try {
+																			Object staticObj = f.get(null);
+																			if (staticObj != null) {
+																				exploreObject(className + "." + f.getName(), staticObj, 0, lines, visited, seenIds);
+																			}
+																		} catch (Throwable t) {}
+																	}
 																}
 															}
 														}
 													} catch (Throwable t) {}
 												}
+												if (lines.size() >= 15000) break;
 											}
 										}
 									}
@@ -2218,6 +2229,55 @@ public class Anbu {
 							}
 						} catch (Throwable t) {
 							System.err.println("[Cheat] Error in CMD_CHEAT_SET_FIELD: " + t.getMessage());
+						}
+					}
+				}).start();
+				break;
+
+			case 0x18: // CMD_RMS_CHEAT_GET_FIELDS
+				new Thread(new Runnable() {
+					public void run() {
+						try {
+							javax.microedition.rms.impl.AndroidRecordStoreManager.dumpRmsCheatFields();
+						} catch (Throwable t) {
+							System.err.println("[Cheat RMS] Error dumping fields: " + t.getMessage());
+							t.printStackTrace();
+						}
+					}
+				}).start();
+				break;
+
+			case 0x19: // CMD_RMS_CHEAT_SET_FIELD
+				new Thread(new Runnable() {
+					public void run() {
+						try {
+							File setFile = new File("/tmp/freej2me_rms_set");
+							if (!setFile.exists()) return;
+							String fullTarget = null;
+							int newVal = 0;
+							String typeTag = "4be";
+							try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(setFile))) {
+								String line = br.readLine();
+								if (line != null && !line.trim().isEmpty()) {
+									line = line.trim();
+									String[] parts = line.split("\\|");
+									if (parts.length >= 2) {
+										fullTarget = parts[0];
+										newVal = Integer.parseInt(parts[1]);
+										if (parts.length >= 3) typeTag = parts[2];
+									}
+								}
+							}
+							if (fullTarget != null) {
+								boolean applied = javax.microedition.rms.impl.AndroidRecordStoreManager.setRmsCheatField(fullTarget, newVal, typeTag);
+								if (applied) {
+									System.out.println("[Cheat RMS] Successfully applied: " + fullTarget + " = " + newVal);
+								} else {
+									System.err.println("[Cheat RMS] Failed to apply: " + fullTarget);
+								}
+							}
+						} catch (Throwable t) {
+							System.err.println("[Cheat RMS] Error in CMD_RMS_CHEAT_SET_FIELD: " + t.getMessage());
 							t.printStackTrace();
 						}
 					}
@@ -2325,9 +2385,89 @@ public class Anbu {
 	 */
 
 	private static void exploreObject(String path, Object obj, int depth, java.util.List<String> lines, java.util.Set<Object> visited, java.util.Set<String> seenIds) {
-		if (obj == null || depth > 2) return;
+		if (obj == null || depth > 4 || lines.size() >= 15000) return;
 		if (!visited.add(obj)) return;
 
+		// 1. Handle Vector collections
+		if (obj instanceof java.util.Vector) {
+			java.util.Vector vec = (java.util.Vector) obj;
+			int lim = Math.min(vec.size(), 32);
+			for (int k = 0; k < lim; k++) {
+				Object item = vec.elementAt(k);
+				if (item != null) {
+					exploreObject(path + "[" + k + "]", item, depth + 1, lines, visited, seenIds);
+				}
+				if (lines.size() >= 15000) return;
+			}
+			return;
+		}
+
+		// 2. Handle Hashtable collections
+		if (obj instanceof java.util.Hashtable) {
+			java.util.Hashtable ht = (java.util.Hashtable) obj;
+			java.util.Enumeration keys = ht.keys();
+			int count = 0;
+			while (keys.hasMoreElements() && count < 32) {
+				Object key = keys.nextElement();
+				Object val = ht.get(key);
+				if (val != null) {
+					exploreObject(path + "[" + key + "]", val, depth + 1, lines, visited, seenIds);
+				}
+				count++;
+				if (lines.size() >= 15000) return;
+			}
+			return;
+		}
+
+		// 3. Handle Arrays directly (primitive or object/multi-dimensional)
+		if (obj.getClass().isArray()) {
+			if (obj instanceof int[]) {
+				int[] arr = (int[]) obj;
+				int lim = Math.min(arr.length, 64);
+				for (int k = 0; k < lim; k++) {
+					String arrId = path + "#[" + k + "]";
+					if (seenIds.add(arrId)) lines.add(arrId + "|" + arr[k] + "|i");
+				}
+				return;
+			} else if (obj instanceof long[]) {
+				long[] arr = (long[]) obj;
+				int lim = Math.min(arr.length, 64);
+				for (int k = 0; k < lim; k++) {
+					String arrId = path + "#[" + k + "]";
+					if (seenIds.add(arrId)) lines.add(arrId + "|" + (int)arr[k] + "|l");
+				}
+				return;
+			} else if (obj instanceof short[]) {
+				short[] arr = (short[]) obj;
+				int lim = Math.min(arr.length, 64);
+				for (int k = 0; k < lim; k++) {
+					String arrId = path + "#[" + k + "]";
+					if (seenIds.add(arrId)) lines.add(arrId + "|" + arr[k] + "|s");
+				}
+				return;
+			} else if (obj instanceof byte[]) {
+				byte[] arr = (byte[]) obj;
+				int lim = Math.min(arr.length, 64);
+				for (int k = 0; k < lim; k++) {
+					String arrId = path + "#[" + k + "]";
+					if (seenIds.add(arrId)) lines.add(arrId + "|" + arr[k] + "|b");
+				}
+				return;
+			} else {
+				// Object[] (including multi-dimensional arrays)
+				Object[] arr = (Object[]) obj;
+				int lim = Math.min(arr.length, 32);
+				for (int k = 0; k < lim; k++) {
+					if (arr[k] != null) {
+						exploreObject(path + "[" + k + "]", arr[k], depth + 1, lines, visited, seenIds);
+					}
+					if (lines.size() >= 15000) return;
+				}
+				return;
+			}
+		}
+
+		// 4. Traverse fields of regular objects
 		Class<?> c = obj.getClass();
 		while (c != null && !c.getName().startsWith("java.") && !c.getName().startsWith("javax.") && !c.getName().startsWith("org.recompile.")) {
 			for (Field f : c.getDeclaredFields()) {
@@ -2340,25 +2480,36 @@ public class Anbu {
 					String fieldId = path + "#" + fieldName;
 					if (ft == int.class) {
 						if (seenIds.add(fieldId)) lines.add(fieldId + "|" + f.getInt(obj) + "|i");
+					} else if (ft == long.class) {
+						if (seenIds.add(fieldId)) lines.add(fieldId + "|" + (int)f.getLong(obj) + "|l");
 					} else if (ft == short.class) {
 						if (seenIds.add(fieldId)) lines.add(fieldId + "|" + f.getShort(obj) + "|s");
 					} else if (ft == byte.class) {
 						if (seenIds.add(fieldId)) lines.add(fieldId + "|" + f.getByte(obj) + "|b");
-					} else if (depth < 2) {
+					} else if (depth < 4) {
 						if (ft.isArray()) {
 							if (ft == int[].class) {
 								int[] arr = (int[]) f.get(obj);
 								if (arr != null) {
-									int lim = Math.min(arr.length, 30);
+									int lim = Math.min(arr.length, 64);
 									for (int k = 0; k < lim; k++) {
 										String arrId = fieldId + "[" + k + "]";
 										if (seenIds.add(arrId)) lines.add(arrId + "|" + arr[k] + "|i");
 									}
 								}
+							} else if (ft == long[].class) {
+								long[] arr = (long[]) f.get(obj);
+								if (arr != null) {
+									int lim = Math.min(arr.length, 64);
+									for (int k = 0; k < lim; k++) {
+										String arrId = fieldId + "[" + k + "]";
+										if (seenIds.add(arrId)) lines.add(arrId + "|" + (int)arr[k] + "|l");
+									}
+								}
 							} else if (ft == short[].class) {
 								short[] arr = (short[]) f.get(obj);
 								if (arr != null) {
-									int lim = Math.min(arr.length, 30);
+									int lim = Math.min(arr.length, 64);
 									for (int k = 0; k < lim; k++) {
 										String arrId = fieldId + "[" + k + "]";
 										if (seenIds.add(arrId)) lines.add(arrId + "|" + arr[k] + "|s");
@@ -2367,16 +2518,22 @@ public class Anbu {
 							} else if (ft == byte[].class) {
 								byte[] arr = (byte[]) f.get(obj);
 								if (arr != null) {
-									int lim = Math.min(arr.length, 30);
+									int lim = Math.min(arr.length, 64);
 									for (int k = 0; k < lim; k++) {
 										String arrId = fieldId + "[" + k + "]";
 										if (seenIds.add(arrId)) lines.add(arrId + "|" + arr[k] + "|b");
 									}
 								}
+							} else {
+								Object child = f.get(obj);
+								if (child != null) {
+									exploreObject(path + "." + f.getName(), child, depth + 1, lines, visited, seenIds);
+								}
 							}
 						} else {
 							String typeName = ft.getName();
-							if (!typeName.startsWith("java.") && !typeName.startsWith("javax.") && !typeName.startsWith("org.recompile.")) {
+							boolean isAllowedCollection = "java.util.Vector".equals(typeName) || "java.util.Hashtable".equals(typeName);
+							if (isAllowedCollection || (!typeName.startsWith("java.") && !typeName.startsWith("javax.") && !typeName.startsWith("org.recompile."))) {
 								Object child = f.get(obj);
 								if (child != null) {
 									exploreObject(path + "." + f.getName(), child, depth + 1, lines, visited, seenIds);
@@ -2385,6 +2542,7 @@ public class Anbu {
 						}
 					}
 				} catch (Throwable t) {}
+				if (lines.size() >= 15000) return;
 			}
 			c = c.getSuperclass();
 		}
@@ -2417,6 +2575,58 @@ public class Anbu {
 		return null;
 	}
 
+	private static Object resolveObjectFromPath(Object root, String subPath) {
+		if (root == null || subPath == null || subPath.isEmpty()) return root;
+		String[] tokens = subPath.split("\\.");
+		Object cur = root;
+		for (String tok : tokens) {
+			if (cur == null) return null;
+			cur = resolveToken(cur, tok);
+		}
+		return cur;
+	}
+
+	private static Object resolveToken(Object parent, String tok) {
+		if (parent == null || tok == null || tok.isEmpty()) return null;
+		int bOpen = tok.indexOf('[');
+		if (bOpen < 0) {
+			return getFieldVal(parent, tok);
+		}
+		String baseName = tok.substring(0, bOpen);
+		Object obj = baseName.isEmpty() ? parent : getFieldVal(parent, baseName);
+		if (obj == null) return null;
+
+		int idx = bOpen;
+		while (idx >= 0 && idx < tok.length() && tok.charAt(idx) == '[') {
+			int close = tok.indexOf(']', idx);
+			if (close < 0) break;
+			String sub = tok.substring(idx + 1, close);
+			idx = close + 1;
+			try {
+				int arrayIndex = Integer.parseInt(sub);
+				if (obj instanceof java.util.Vector) {
+					java.util.Vector v = (java.util.Vector) obj;
+					obj = (arrayIndex >= 0 && arrayIndex < v.size()) ? v.elementAt(arrayIndex) : null;
+				} else if (obj.getClass().isArray()) {
+					int len = java.lang.reflect.Array.getLength(obj);
+					obj = (arrayIndex >= 0 && arrayIndex < len) ? java.lang.reflect.Array.get(obj, arrayIndex) : null;
+				} else if (obj instanceof java.util.Hashtable) {
+					obj = ((java.util.Hashtable) obj).get(sub);
+				} else {
+					return null;
+				}
+			} catch (NumberFormatException nfe) {
+				if (obj instanceof java.util.Hashtable) {
+					obj = ((java.util.Hashtable) obj).get(sub);
+				} else {
+					return null;
+				}
+			}
+			if (obj == null) return null;
+		}
+		return obj;
+	}
+
 	private static boolean setCheatField(String fullTarget, int newVal, ClassLoader loader) {
 		int hashIdx = fullTarget.indexOf('#');
 		if (hashIdx < 0) return false;
@@ -2442,22 +2652,19 @@ public class Anbu {
 		}
 
 		// 1. Check if path starts from Screen
-		if ("Screen".equals(path) || path.startsWith("Screen.")) {
+		if ("Screen".equals(path) || path.startsWith("Screen.") || path.startsWith("Screen[")) {
 			Display disp = Mobile.getActiveDisplay();
 			Object obj = (disp != null) ? disp.getCurrent() : null;
 			if (obj == null) return false;
-			if (path.length() > 7) {
-				String[] subTokens = path.substring(7).split("\\.");
-				for (String tok : subTokens) {
-					obj = getFieldVal(obj, tok);
-					if (obj == null) return false;
-				}
+			String sub = path.startsWith("Screen.") ? path.substring(7) : (path.startsWith("Screen[") ? path.substring(6) : "");
+			if (!sub.isEmpty()) {
+				obj = resolveObjectFromPath(obj, sub);
 			}
 			return applyValueToObjectField(obj, targetClassSimpleName, fName, arrayIdx, newVal);
 		}
 
 		// 2. Check if path starts from App
-		if ("App".equals(path) || path.startsWith("App.")) {
+		if ("App".equals(path) || path.startsWith("App.") || path.startsWith("App[")) {
 			Object obj = null;
 			if (loader instanceof org.recompile.mobile.MIDletLoader) {
 				obj = ((org.recompile.mobile.MIDletLoader) loader).mainInst;
@@ -2466,12 +2673,9 @@ public class Anbu {
 				obj = Mobile.getPlatform().loader.mainInst;
 			}
 			if (obj == null) return false;
-			if (path.length() > 4) {
-				String[] subTokens = path.substring(4).split("\\.");
-				for (String tok : subTokens) {
-					obj = getFieldVal(obj, tok);
-					if (obj == null) return false;
-				}
+			String sub = path.startsWith("App.") ? path.substring(4) : (path.startsWith("App[") ? path.substring(3) : "");
+			if (!sub.isEmpty()) {
+				obj = resolveObjectFromPath(obj, sub);
 			}
 			return applyValueToObjectField(obj, targetClassSimpleName, fName, arrayIdx, newVal);
 		}
@@ -2484,8 +2688,11 @@ public class Anbu {
 			for (int i = tokens.length; i >= 1; i--) {
 				StringBuilder sb = new StringBuilder();
 				for (int j = 0; j < i; j++) {
+					String tok = tokens[j];
+					int bOpen = tok.indexOf('[');
+					if (bOpen >= 0) tok = tok.substring(0, bOpen);
 					if (j > 0) sb.append(".");
-					sb.append(tokens[j]);
+					sb.append(tok);
 				}
 				try {
 					cls = Class.forName(sb.toString(), false, loader);
@@ -2498,8 +2705,11 @@ public class Anbu {
 				if (classTokenCount == tokens.length) {
 					return applyValueToStaticField(cls, targetClassSimpleName, fName, arrayIdx, newVal);
 				} else {
+					String firstTok = tokens[classTokenCount];
+					int bOpen = firstTok.indexOf('[');
+					String sfName = (bOpen >= 0) ? firstTok.substring(0, bOpen) : firstTok;
 					Object obj = null;
-					Field sf = findField(cls, null, tokens[classTokenCount]);
+					Field sf = findField(cls, null, sfName);
 					if (sf != null && Modifier.isStatic(sf.getModifiers())) {
 						try {
 							sf.setAccessible(true);
@@ -2507,9 +2717,12 @@ public class Anbu {
 						} catch (Throwable t) {}
 					}
 					if (obj != null) {
+						if (bOpen >= 0) {
+							obj = resolveToken(obj, firstTok.substring(bOpen));
+						}
 						for (int k = classTokenCount + 1; k < tokens.length; k++) {
-							obj = getFieldVal(obj, tokens[k]);
 							if (obj == null) break;
+							obj = resolveToken(obj, tokens[k]);
 						}
 						if (obj != null) {
 							return applyValueToObjectField(obj, targetClassSimpleName, fName, arrayIdx, newVal);
@@ -2524,6 +2737,15 @@ public class Anbu {
 
 	private static boolean applyValueToObjectField(Object obj, String targetClassSimpleName, String fName, int arrayIdx, int newVal) {
 		if (obj == null) return false;
+		if (obj.getClass().isArray() && (fName == null || fName.isEmpty())) {
+			if (arrayIdx >= 0) {
+				if (obj instanceof int[]) { ((int[]) obj)[arrayIdx] = newVal; return true; }
+				if (obj instanceof long[]) { ((long[]) obj)[arrayIdx] = (long) newVal; return true; }
+				if (obj instanceof short[]) { ((short[]) obj)[arrayIdx] = (short) newVal; return true; }
+				if (obj instanceof byte[]) { ((byte[]) obj)[arrayIdx] = (byte) newVal; return true; }
+			}
+			return false;
+		}
 		Field f = findField(obj.getClass(), targetClassSimpleName, fName);
 		if (f == null || Modifier.isFinal(f.getModifiers())) return false;
 		try {
@@ -2531,12 +2753,14 @@ public class Anbu {
 			if (arrayIdx >= 0) {
 				Object arr = f.get(obj);
 				if (arr instanceof int[]) { ((int[]) arr)[arrayIdx] = newVal; return true; }
+				if (arr instanceof long[]) { ((long[]) arr)[arrayIdx] = (long) newVal; return true; }
 				if (arr instanceof short[]) { ((short[]) arr)[arrayIdx] = (short) newVal; return true; }
 				if (arr instanceof byte[]) { ((byte[]) arr)[arrayIdx] = (byte) newVal; return true; }
 			} else {
 				if (f.getType() == byte.class) { f.setByte(obj, (byte) newVal); return true; }
 				if (f.getType() == short.class) { f.setShort(obj, (short) newVal); return true; }
 				if (f.getType() == int.class) { f.setInt(obj, newVal); return true; }
+				if (f.getType() == long.class) { f.setLong(obj, (long) newVal); return true; }
 			}
 		} catch (Throwable t) {
 			System.err.println("[Cheat] Error setting object field " + fName + ": " + t);
@@ -2553,12 +2777,14 @@ public class Anbu {
 			if (arrayIdx >= 0) {
 				Object arr = f.get(null);
 				if (arr instanceof int[]) { ((int[]) arr)[arrayIdx] = newVal; return true; }
+				if (arr instanceof long[]) { ((long[]) arr)[arrayIdx] = (long) newVal; return true; }
 				if (arr instanceof short[]) { ((short[]) arr)[arrayIdx] = (short) newVal; return true; }
 				if (arr instanceof byte[]) { ((byte[]) arr)[arrayIdx] = (byte) newVal; return true; }
 			} else {
 				if (f.getType() == byte.class) { f.setByte(null, (byte) newVal); return true; }
 				if (f.getType() == short.class) { f.setShort(null, (short) newVal); return true; }
 				if (f.getType() == int.class) { f.setInt(null, newVal); return true; }
+				if (f.getType() == long.class) { f.setLong(null, (long) newVal); return true; }
 			}
 		} catch (Throwable t) {
 			System.err.println("[Cheat] Error setting static field " + fName + ": " + t);

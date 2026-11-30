@@ -36,6 +36,7 @@ import java.io.FileOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 import javax.microedition.rms.InvalidRecordIDException;
@@ -66,11 +67,20 @@ public class AndroidRecordStoreManager implements RecordStoreManager {
 
 	public static String getCurrentSuiteName() {
 		String suitename = "";
-		org.recompile.mobile.MobilePlatform ap = Mobile.getActivePlatform();
-		if (ap != null && ap.loader != null && ap.loader.suitename != null && !ap.loader.suitename.isEmpty()) {
-			suitename = ap.loader.suitename;
-		} else if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null && Mobile.getPlatform().loader.suitename != null) {
-			suitename = Mobile.getPlatform().loader.suitename;
+		int activeIdx = Mobile.activeSessionIndex;
+		if (activeIdx >= 0 && activeIdx < Mobile.sessions.size()) {
+			Mobile.GameSession sess = Mobile.sessions.get(activeIdx);
+			if (sess != null && sess.loader != null && sess.loader.suitename != null && !sess.loader.suitename.isEmpty()) {
+				suitename = sess.loader.suitename;
+			}
+		}
+		if (suitename.isEmpty()) {
+			org.recompile.mobile.MobilePlatform ap = Mobile.getActivePlatform();
+			if (ap != null && ap.loader != null && ap.loader.suitename != null && !ap.loader.suitename.isEmpty()) {
+				suitename = ap.loader.suitename;
+			} else if (Mobile.getPlatform() != null && Mobile.getPlatform().loader != null && Mobile.getPlatform().loader.suitename != null) {
+				suitename = Mobile.getPlatform().loader.suitename;
+			}
 		}
 		if (suitename == null || suitename.isEmpty()) {
 			suitename = "default";
@@ -317,6 +327,203 @@ public class AndroidRecordStoreManager implements RecordStoreManager {
 			return true;
 		} catch (Exception e) {
 			Log.e(TAG, "Failed to clear RMS data: " + e.getMessage(), e);
+			return false;
+		}
+	}
+
+	public static synchronized boolean dumpRmsCheatFields() {
+		try {
+			File tmpOut = new File("/tmp/freej2me_rms_fields.tmp");
+			File finalOut = new File("/tmp/freej2me_rms_fields");
+			File dataDir = new File(getDataDir());
+
+			java.util.List<String> lines = new java.util.ArrayList<>();
+			Map<String, Map<Integer, byte[]>> allStores = new HashMap<>();
+
+			String suiteName = getCurrentSuiteName();
+			Map<String, Object> cachedStores = suiteRecordStores.get(suiteName);
+			if (cachedStores != null) {
+				for (Map.Entry<String, Object> entry : cachedStores.entrySet()) {
+					if (entry.getValue() instanceof RecordStoreImpl) {
+						RecordStoreImpl rsi = (RecordStoreImpl) entry.getValue();
+						synchronized (rsi.records) {
+							Map<Integer, byte[]> storeRecs = new HashMap<>(rsi.records);
+							allStores.put(entry.getKey(), storeRecs);
+						}
+					}
+				}
+			}
+
+			if (dataDir.exists() && dataDir.isDirectory()) {
+				File[] files = dataDir.listFiles();
+				if (files != null) {
+					for (File f : files) {
+						String fname = f.getName();
+						if (fname.endsWith(RECORD_STORE_RECORD_SUFFIX)) {
+							int lastDot = fname.lastIndexOf('.');
+							int secondLastDot = fname.lastIndexOf('.', lastDot - 1);
+							if (secondLastDot > 0) {
+								String storeName = fname.substring(0, secondLastDot);
+								try {
+									int recId = Integer.parseInt(fname.substring(secondLastDot + 1, lastDot));
+									Map<Integer, byte[]> storeRecs = allStores.computeIfAbsent(storeName, k -> new HashMap<>());
+									if (!storeRecs.containsKey(recId)) {
+										try (DataInputStream dis = new DataInputStream(new FileInputStream(f))) {
+											dis.readInt(); // recId
+											dis.readInt(); // tag
+											int len = dis.readInt();
+											byte[] buf = new byte[len];
+											dis.readFully(buf);
+											storeRecs.put(recId, buf);
+										} catch (Exception ignored) {}
+									}
+								} catch (Exception ignored) {}
+							}
+						}
+					}
+				}
+			}
+
+			for (Map.Entry<String, Map<Integer, byte[]>> storeEntry : allStores.entrySet()) {
+				String storeName = storeEntry.getKey();
+				for (Map.Entry<Integer, byte[]> recEntry : storeEntry.getValue().entrySet()) {
+					int recId = recEntry.getKey();
+					byte[] buf = recEntry.getValue();
+					if (buf == null || buf.length == 0) continue;
+
+					int len = buf.length;
+
+					for (int i = 0; i < len; i++) {
+						int bVal = buf[i] & 0xFF;
+						lines.add(storeName + "#" + recId + "@" + i + "|" + bVal + "|1b");
+					}
+
+					for (int i = 0; i <= len - 2; i++) {
+						int valBE = ((buf[i] & 0xFF) << 8) | (buf[i + 1] & 0xFF);
+						lines.add(storeName + "#" + recId + "@" + i + "|" + valBE + "|2be");
+
+						int valLE = (buf[i] & 0xFF) | ((buf[i + 1] & 0xFF) << 8);
+						if (valLE != valBE) {
+							lines.add(storeName + "#" + recId + "@" + i + "|" + valLE + "|2le");
+						}
+					}
+
+					for (int i = 0; i <= len - 4; i++) {
+						int valBE = ((buf[i] & 0xFF) << 24) | ((buf[i + 1] & 0xFF) << 16) | ((buf[i + 2] & 0xFF) << 8) | (buf[i + 3] & 0xFF);
+						lines.add(storeName + "#" + recId + "@" + i + "|" + valBE + "|4be");
+
+						int valLE = (buf[i] & 0xFF) | ((buf[i + 1] & 0xFF) << 8) | ((buf[i + 2] & 0xFF) << 16) | ((buf[i + 3] & 0xFF) << 24);
+						if (valLE != valBE) {
+							lines.add(storeName + "#" + recId + "@" + i + "|" + valLE + "|4le");
+						}
+					}
+				}
+			}
+
+			try (java.io.PrintWriter pw = new java.io.PrintWriter(new java.io.FileWriter(tmpOut))) {
+				pw.println(lines.size());
+				for (String l : lines) {
+					pw.println(l);
+				}
+				pw.flush();
+			}
+
+			finalOut.delete();
+			tmpOut.renameTo(finalOut);
+			Log.d(TAG, "[Cheat RMS] Dumped " + lines.size() + " values from RMS");
+			return true;
+		} catch (Exception e) {
+			Log.e(TAG, "[Cheat RMS] Error dumping RMS fields: " + e.getMessage(), e);
+			return false;
+		}
+	}
+
+	public static synchronized boolean setRmsCheatField(String target, int newVal, String typeTag) {
+		try {
+			int hashIdx = target.indexOf('#');
+			int atIdx = target.indexOf('@');
+			if (hashIdx < 0 || atIdx < 0) return false;
+
+			String storeName = target.substring(0, hashIdx);
+			int recId = Integer.parseInt(target.substring(hashIdx + 1, atIdx));
+			int offset = Integer.parseInt(target.substring(atIdx + 1));
+
+			File dataDir = new File(getDataDir());
+			File recFile = new File(dataDir, storeName + "." + recId + RECORD_STORE_RECORD_SUFFIX);
+
+			byte[] buf = null;
+			int tag = 0;
+
+			if (recFile.exists()) {
+				try (DataInputStream dis = new DataInputStream(new FileInputStream(recFile))) {
+					dis.readInt(); // recId
+					tag = dis.readInt();
+					int len = dis.readInt();
+					buf = new byte[len];
+					dis.readFully(buf);
+				}
+			}
+
+			String suiteName = getCurrentSuiteName();
+			Map<String, Object> cachedStores = suiteRecordStores.get(suiteName);
+			RecordStoreImpl rsi = null;
+			if (cachedStores != null && cachedStores.get(storeName) instanceof RecordStoreImpl) {
+				rsi = (RecordStoreImpl) cachedStores.get(storeName);
+				synchronized (rsi.records) {
+					byte[] memBuf = rsi.records.get(recId);
+					if (memBuf != null) buf = memBuf;
+				}
+			}
+
+			if (buf == null) return false;
+
+			if ("1b".equalsIgnoreCase(typeTag)) {
+				if (offset < buf.length) {
+					buf[offset] = (byte) newVal;
+				}
+			} else if ("2be".equalsIgnoreCase(typeTag)) {
+				if (offset + 1 < buf.length) {
+					buf[offset] = (byte) ((newVal >> 8) & 0xFF);
+					buf[offset + 1] = (byte) (newVal & 0xFF);
+				}
+			} else if ("2le".equalsIgnoreCase(typeTag)) {
+				if (offset + 1 < buf.length) {
+					buf[offset] = (byte) (newVal & 0xFF);
+					buf[offset + 1] = (byte) ((newVal >> 8) & 0xFF);
+				}
+			} else if ("4be".equalsIgnoreCase(typeTag)) {
+				if (offset + 3 < buf.length) {
+					buf[offset] = (byte) ((newVal >> 24) & 0xFF);
+					buf[offset + 1] = (byte) ((newVal >> 16) & 0xFF);
+					buf[offset + 2] = (byte) ((newVal >> 8) & 0xFF);
+					buf[offset + 3] = (byte) (newVal & 0xFF);
+				}
+			} else if ("4le".equalsIgnoreCase(typeTag)) {
+				if (offset + 3 < buf.length) {
+					buf[offset] = (byte) (newVal & 0xFF);
+					buf[offset + 1] = (byte) ((newVal >> 8) & 0xFF);
+					buf[offset + 2] = (byte) ((newVal >> 16) & 0xFF);
+					buf[offset + 3] = (byte) ((newVal >> 24) & 0xFF);
+				}
+			}
+
+			try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(recFile))) {
+				dos.writeInt(recId);
+				dos.writeInt(tag);
+				dos.writeInt(buf.length);
+				dos.write(buf);
+			}
+
+			if (rsi != null) {
+				synchronized (rsi.records) {
+					rsi.records.put(recId, buf);
+				}
+			}
+
+			Log.d(TAG, "[Cheat RMS] Successfully modified " + target + " to " + newVal);
+			return true;
+		} catch (Exception e) {
+			Log.e(TAG, "[Cheat RMS] Failed to modify RMS field: " + e.getMessage(), e);
 			return false;
 		}
 	}
