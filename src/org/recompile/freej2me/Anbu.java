@@ -332,26 +332,87 @@ public class Anbu {
 		// gc=canvas.createGraphics();
 
 		painter = new Runnable() {
-			private long lastFrameRenderTime = 0;
+			// Physical LCD is 60 Hz: never present more than 60 frames/s to sdl_interface,
+			// regardless of Speed Hack (game logic still runs at speed x).
+			private static final long PRESENT_PERIOD_NS = 16_666_667L;
+			private static final long PRESENT_SLACK_NS = 2_000_000L;
+			private long nextPresentNs = 0L;
+			private final java.util.concurrent.atomic.AtomicBoolean deferredPending = new java.util.concurrent.atomic.AtomicBoolean(false);
+			private final java.util.concurrent.ScheduledExecutorService deferExec =
+					java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+						Thread t = new Thread(r, "Anbu-PresentDefer");
+						t.setDaemon(true);
+						return t;
+					});
+
+			private void scheduleTrailingFrame(long delayNs) {
+				if (!deferredPending.compareAndSet(false, true)) {
+					return;
+				}
+				final Runnable self = this;
+				deferExec.schedule(() -> {
+					deferredPending.set(false);
+					// Level 3B frames are flushed by the game thread itself (avoid partial cmd buffers)
+					if (!org.recompile.mobile.Gpu2dCommandBuffer.hasPendingFrame()) {
+						self.run();
+					}
+				}, Math.max(1_000_000L, delayNs), java.util.concurrent.TimeUnit.NANOSECONDS);
+			}
 
 			public void run() {
 				if (popupShowing || guideShowing) {
 					return;
 				}
-				try {
-					double mult = org.recompile.mobile.Mobile.getSpeedMultiplier();
-					long now = System.currentTimeMillis();
-					long minIntervalMs = (long) (8 / Math.max(1.0, mult));
-					if (now - lastFrameRenderTime < minIntervalMs) {
+				synchronized (this) {
+					long nowNs = System.nanoTime();
+					if (nextPresentNs != 0L && nowNs < nextPresentNs - PRESENT_SLACK_NS) {
+						scheduleTrailingFrame(nextPresentNs - nowNs);
 						return;
 					}
-					lastFrameRenderTime = now;
+					if (nextPresentNs == 0L || nowNs - nextPresentNs > PRESENT_PERIOD_NS) {
+						nextPresentNs = nowNs + PRESENT_PERIOD_NS;
+					} else {
+						nextPresentNs += PRESENT_PERIOD_NS;
+					}
+					presentFrame();
+				}
+			}
 
+			private void presentFrame() {
+				try {
 					MobilePlatform ap = Mobile.getActivePlatform();
 					int curLcdW = (ap != null) ? ap.lcdWidth : lcdWidth;
 					int curLcdH = (ap != null) ? ap.lcdHeight : lcdHeight;
 					lcdWidth = curLcdW;
 					lcdHeight = curLcdH;
+
+					// Level 3B Modular GPU 2D Batch Renderer fast path (0x55 0xAC)
+					if (org.recompile.mobile.Gpu2dCommandBuffer.hasPendingFrame()) {
+						int cmdSlot = org.recompile.mobile.Gpu2dCommandBuffer.commitToShm();
+						if (cmdSlot >= 0 && sdl.frame != null) {
+							long nowFpsTime = System.currentTimeMillis();
+							fpsCount++;
+							if (nowFpsTime - lastFpsMeasureTime >= 1000) {
+								currentFps = fpsCount;
+								fpsCount = 0;
+								lastFpsMeasureTime = nowFpsTime;
+							}
+							byte[] cmdHdr = new byte[8];
+							cmdHdr[0] = (byte) 0x55;
+							cmdHdr[1] = (byte) 0xAC;
+							cmdHdr[2] = (byte) ((curLcdW >> 8) & 0xFF);
+							cmdHdr[3] = (byte) (curLcdW & 0xFF);
+							cmdHdr[4] = (byte) ((curLcdH >> 8) & 0xFF);
+							cmdHdr[5] = (byte) (curLcdH & 0xFF);
+							cmdHdr[6] = (byte) (screenRotation & 0xFF);
+							cmdHdr[7] = (byte) (cmdSlot & 0xFF);
+							synchronized (sdl) {
+								sdl.frame.write(cmdHdr, 0, 8);
+								sdl.frame.flush();
+							}
+							return;
+						}
+					}
 
 					int[] data = freeFrameBuffers.poll();
 					if (data == null || data.length != curLcdW * curLcdH) {
@@ -470,6 +531,43 @@ public class Anbu {
 
 	private byte[] reusableFrameBytes;
 
+	// Double-buffered POSIX Shared Memory framebuffer (fast path for GLES 3.2 sdl_interface)
+	private static final int SHM_SLOT_BYTES = 2 * 1024 * 1024;
+	private static final int SHM_SLOT_INTS = SHM_SLOT_BYTES / 4;
+	private static final int SHM_TOTAL_BYTES = SHM_SLOT_BYTES * 2;
+	private boolean shmInitAttempted = false;
+	private java.io.RandomAccessFile shmRaf = null;
+	private java.nio.MappedByteBuffer shmBuffer = null;
+	private java.nio.IntBuffer shmIntBuffer = null;
+	private int shmSlot = 0;
+	private final byte[] shmHeaderBytes = new byte[8];
+
+	private void ensureSharedMemoryInitialized() {
+		if (shmInitAttempted) {
+			return;
+		}
+		shmInitAttempted = true;
+		String shmPath = System.getenv("FREEJ2ME_SHM_PATH");
+		if (shmPath == null || shmPath.isEmpty()) {
+			return;
+		}
+		try {
+			shmRaf = new java.io.RandomAccessFile(shmPath, "rw");
+			shmBuffer = shmRaf.getChannel().map(java.nio.channels.FileChannel.MapMode.READ_WRITE, 0, SHM_TOTAL_BYTES);
+			shmBuffer.order(java.nio.ByteOrder.nativeOrder());
+			shmIntBuffer = shmBuffer.asIntBuffer();
+			System.err.println("[SHM] Attached to shared memory framebuffer: " + shmPath);
+		} catch (Throwable t) {
+			System.err.println("[SHM] Failed to map shared memory (" + shmPath + "), using pipe fallback: " + t.getMessage());
+			shmBuffer = null;
+			shmIntBuffer = null;
+			if (shmRaf != null) {
+				try { shmRaf.close(); } catch (Exception ignored) {}
+				shmRaf = null;
+			}
+		}
+	}
+
 	private byte[] getFrameBytesBuffer(int size) {
 		if (reusableFrameBytes == null || reusableFrameBytes.length != size) {
 			reusableFrameBytes = new byte[size];
@@ -519,6 +617,35 @@ public class Anbu {
 			if (data == null || data.length != W * H) {
 				return;
 			}
+
+			ensureSharedMemoryInitialized();
+			if (shmIntBuffer != null && data.length <= SHM_SLOT_INTS) {
+				int slot = (shmSlot ^= 1);
+				shmIntBuffer.position(slot * SHM_SLOT_INTS);
+				shmIntBuffer.put(data, 0, data.length);
+
+				// 8-byte SHM frame notification (0x55 0xAB): raw W, raw H, rotation, slot index
+				// GPU OpenGL ES 3.2 shader handles ARGB->RGBA swizzle and rotation at zero CPU cost.
+				shmHeaderBytes[0] = (byte) 0x55;
+				shmHeaderBytes[1] = (byte) 0xAB;
+				shmHeaderBytes[2] = (byte) ((W >> 8) & 0xFF);
+				shmHeaderBytes[3] = (byte) (W & 0xFF);
+				shmHeaderBytes[4] = (byte) ((H >> 8) & 0xFF);
+				shmHeaderBytes[5] = (byte) (H & 0xFF);
+				shmHeaderBytes[6] = (byte) (screenRotation & 0xFF);
+				shmHeaderBytes[7] = (byte) (slot & 0xFF);
+
+				if (sdl.frame != null) {
+					synchronized (sdl) {
+						sdl.frame.write(shmHeaderBytes, 0, 8);
+						sdl.frame.flush();
+					}
+				} else if (!sdl.restarting) {
+					throw new java.io.IOException("SDL frame stream is null");
+				}
+				return;
+			}
+
 			int effectiveWidth = (screenRotation == 1 || screenRotation == 3) ? H : W;
 			int effectiveHeight = (screenRotation == 1 || screenRotation == 3) ? W : H;
 			int numBytes = effectiveWidth * effectiveHeight * 2;
@@ -564,8 +691,10 @@ public class Anbu {
 			}
 
 			if (sdl.frame != null) {
-				sdl.frame.write(frameBytes, 0, 8 + numBytes);
-				sdl.frame.flush();
+				synchronized (sdl) {
+					sdl.frame.write(frameBytes, 0, 8 + numBytes);
+					sdl.frame.flush();
+				}
 			} else if (!sdl.restarting) {
 				throw new java.io.IOException("SDL frame stream is null");
 			}
@@ -1563,6 +1692,16 @@ public class Anbu {
 	private void applyIncCharWidth(int value) {
 	}
 
+	public void shutdownAndExit() {
+		try {
+			if (sdl != null) {
+				sdl.stop();
+			}
+		} catch (Throwable ignored) {}
+		org.recompile.mobile.SdlMixerManager.shutdown();
+		System.exit(0);
+	}
+
 	public void onSessionSwitched() {
 		guideShowing = false;
 		java.util.Arrays.fill(pressedKeys, false);
@@ -1697,12 +1836,40 @@ public class Anbu {
 				forceRepaint();
 				break;
 
-			case 0x07: // CMD_SET_RUN_IN_BACKGROUND
-				org.recompile.mobile.Mobile.runInBackground = (value == 1);
-				SDLConfig.setGlobal("runInBackground", String.valueOf(org.recompile.mobile.Mobile.runInBackground));
+			case 0x07: // CMD_SET_RUN_IN_BACKGROUND (per-game: high byte = sessionIdx+1, bit0 = enabled)
+			{
+				boolean bgEnabled = (value & 1) == 1;
+				int encodedSess = (value >> 8) & 0xFF;
+				int targetSessIdx = (encodedSess > 0) ? (encodedSess - 1) : org.recompile.mobile.Mobile.activeSessionIndex;
+				org.recompile.mobile.MobilePlatform targetPlat = null;
+				if (targetSessIdx >= 0 && targetSessIdx < org.recompile.mobile.Mobile.sessions.size()) {
+					targetPlat = org.recompile.mobile.Mobile.sessions.get(targetSessIdx).platform;
+				} else {
+					targetPlat = org.recompile.mobile.Mobile.getActivePlatform();
+				}
+				if (targetPlat != null) {
+					boolean prevBg = targetPlat.runInBackground;
+					targetPlat.runInBackground = bgEnabled;
+					if (targetPlat == org.recompile.mobile.Mobile.getActivePlatform()) {
+						org.recompile.mobile.Mobile.runInBackground = bgEnabled;
+					} else if (prevBg != bgEnabled && targetPlat.loader != null && targetPlat.loader.mainInst != null) {
+						if (bgEnabled) {
+							targetPlat.loader.mainInst._invokeStartApp();
+							targetPlat.pauseAudio();
+						} else {
+							targetPlat.loader.mainInst._invokePauseApp();
+						}
+					}
+					if (targetPlat.config != null) {
+						targetPlat.config.settings.put("runInBackground", String.valueOf(bgEnabled));
+						targetPlat.config.saveGameConfigOnly();
+					}
+				}
 				guideShowing = false;
 				forceRepaint();
+				org.recompile.mobile.Mobile.saveStateFile();
 				break;
+			}
 
 			case 0x08: // CMD_SWITCH_SESSION
 				if (value >= 0) {
@@ -1781,6 +1948,24 @@ public class Anbu {
 				}
 				guideShowing = false;
 				forceRepaint();
+				Mobile.saveStateFile();
+				break;
+
+			case 0x25: // CMD_SET_GPU_2D (Level 3B modular toggle)
+				org.recompile.mobile.Gpu2dCommandBuffer.setEnabled(value == 1);
+				guideShowing = false;
+				forceRepaint();
+				break;
+
+			case 0x26: // CMD_SET_FRAME_THROTTLE (Per-game 30ms frame-pacing)
+				MobilePlatform apThrottle = Mobile.getActivePlatform();
+				if (apThrottle != null) {
+					apThrottle.frameThrottle = (value == 1);
+					if (apThrottle.config != null) {
+						apThrottle.config.settings.put("frameThrottle", String.valueOf(apThrottle.frameThrottle));
+						apThrottle.config.saveGameConfigOnly();
+					}
+				}
 				Mobile.saveStateFile();
 				break;
 

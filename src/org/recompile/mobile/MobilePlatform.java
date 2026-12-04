@@ -109,6 +109,9 @@ public class MobilePlatform {
 	public String appName = "";
 	public int dpadMode = 0; // 0: Directional keys, 1: Numpad 2, 4, 6, 8
 	public int okKeyMode = 0; // 0: Middle Softkey, 1: Numpad 5
+	public volatile boolean runInBackground = false; // Per-game background execution flag
+	public volatile boolean frameThrottle = false; // Per-game 30ms frame-pacing throttle
+	private long lastThrottleNs = 0L;
 
 	public void registerTimer(javax.microedition.shell.custom.Timer timer) {
 		if (isDestroyed) {
@@ -542,6 +545,8 @@ public class MobilePlatform {
 				initialSpeed = Double.parseDouble(this.config.settings.getOrDefault("speedMultiplier", "1.2"));
 				this.dpadMode = Integer.parseInt(this.config.settings.getOrDefault("dpadMode", "0"));
 				this.okKeyMode = Integer.parseInt(this.config.settings.getOrDefault("okKeyMode", "0"));
+				this.runInBackground = Boolean.parseBoolean(this.config.settings.getOrDefault("runInBackground", "false"));
+				this.frameThrottle = Boolean.parseBoolean(this.config.settings.getOrDefault("frameThrottle", "false"));
 			} catch (Throwable ignored) {}
 			setSpeedMultiplier(initialSpeed);
 
@@ -612,11 +617,172 @@ public class MobilePlatform {
 	 ********* Graphics ********
 	 */
 
+	/*
+	 * ******** Auto Content-Rate Pacing ********
+	 * Many J2ME engines (e.g. Pipy vs Boba) run fixed-step logic at N ticks/s via an
+	 * adaptive delay controller, but repaint far more often. When repaint period is
+	 * coarse relative to the logic period, ticks jitter (25ms <-> 50ms). We detect the
+	 * real content-change rate (frames whose pixels actually differ) and, when it is
+	 * stable and clearly lower than the repaint rate, pace repaint() to that rate so
+	 * every repaint carries exactly one logic tick -> perfectly even motion.
+	 */
+	private volatile long autoPaceNs = 0L;
+	private int acLastHash = 0;
+	private boolean acHasHash = false;
+	private long acWinStartNs = 0L;
+	private int acFrames = 0;
+	private int acChanges = 0;
+	private double acPrevRate = 0.0;
+	private double acRateSum = 0.0;
+	private int acStable = 0;
+	private int acHighRatioWins = 0;
+	private boolean acGaveUp = false;
+	private double acSpeed = -1.0;
+	private boolean acThrottle = false;
+	private static final double[] AC_SNAP_RATES = { 10.0, 12.0, 12.5, 15.0, 50.0 / 3.0, 20.0, 24.0, 25.0, 30.0 };
+
+	public void resetAutoPacing() {
+		autoPaceNs = 0L;
+		acHasHash = false;
+		acWinStartNs = 0L;
+		acFrames = 0;
+		acChanges = 0;
+		acPrevRate = 0.0;
+		acRateSum = 0.0;
+		acStable = 0;
+		acHighRatioWins = 0;
+		acGaveUp = false;
+	}
+
+	public long getAutoPaceNs() {
+		return autoPaceNs;
+	}
+
+	private int computeFrameHash() {
+		if (Gpu2dCommandBuffer.hasPendingFrame()) {
+			return Gpu2dCommandBuffer.pendingCrc();
+		}
+		BufferedImage img = getLCD();
+		if (img == null) return 0;
+		java.awt.image.DataBuffer db = img.getRaster().getDataBuffer();
+		if (db instanceof java.awt.image.DataBufferInt) {
+			int[] px = ((java.awt.image.DataBufferInt) db).getData();
+			int h = 1;
+			for (int i = 0; i < px.length; i++) {
+				h = 31 * h + px[i];
+			}
+			return h;
+		}
+		return 0;
+	}
+
+	private void autoPaceSample() {
+		double sp = getSpeedMultiplier();
+		if (sp != acSpeed || frameThrottle != acThrottle) {
+			acSpeed = sp;
+			acThrottle = frameThrottle;
+			resetAutoPacing();
+		}
+		if (frameThrottle || autoPaceNs > 0L || acGaveUp) {
+			return;
+		}
+		int h = computeFrameHash();
+		long now = System.nanoTime();
+		if (acWinStartNs == 0L) {
+			acWinStartNs = now;
+		}
+		acFrames++;
+		if (!acHasHash || h != acLastHash) {
+			acChanges++;
+		}
+		acLastHash = h;
+		acHasHash = true;
+
+		long elapsed = now - acWinStartNs;
+		if (elapsed < 1_000_000_000L) {
+			return;
+		}
+		double secs = elapsed / 1e9;
+		double rate = acChanges / secs;
+		double ratio = acFrames > 0 ? (double) acChanges / acFrames : 1.0;
+		acWinStartNs = now;
+		acFrames = 0;
+		acChanges = 0;
+
+		if (ratio > 0.9) {
+			// Every repaint shows new content: game is already paced by itself.
+			acStable = 0;
+			acRateSum = 0.0;
+			if (++acHighRatioWins >= 20) {
+				acGaveUp = true;
+			}
+			acPrevRate = rate;
+			return;
+		}
+		acHighRatioWins = 0;
+
+		boolean candidate = rate >= 8.0 && rate <= 40.0 && ratio >= 0.15 && ratio <= 0.85;
+		if (candidate && acPrevRate > 0.0 && Math.abs(rate - acPrevRate) <= acPrevRate * 0.05) {
+			acStable++;
+			acRateSum += rate;
+		} else {
+			acStable = candidate ? 1 : 0;
+			acRateSum = candidate ? rate : 0.0;
+		}
+		acPrevRate = rate;
+
+		if (acStable >= 3) {
+			double avg = acRateSum / acStable;
+			double lockRate = avg;
+			for (double c : AC_SNAP_RATES) {
+				if (Math.abs(avg - c) <= c * 0.04) {
+					lockRate = c;
+					break;
+				}
+			}
+			autoPaceNs = (long) (1e9 / lockRate);
+			System.err.println(String.format("[AutoPace] Content %.1f fps (repaint ratio %.2f) -> pacing repaint at %.2f ms",
+					avg, ratio, autoPaceNs / 1e6));
+		}
+	}
+
+	private void applyFrameThrottle() {
+		if (isDestroyed) {
+			lastThrottleNs = 0L;
+			return;
+		}
+		double speed = Math.max(0.1, getSpeedMultiplier());
+		// Default 60Hz LCD VSync ceiling (16.67ms) keeps adaptive-FPS J2ME engines stable
+		// with 0ms overhead for games <= 60 FPS; per-game frameThrottle uses 30ms (~33 FPS).
+		// Auto content-rate pacing (measured at current speed) overrides the 60Hz ceiling.
+		double baseNs = frameThrottle ? 30_000_000.0 : 16_666_667.0;
+		long targetNs = (long) (baseNs / speed);
+		long ap = autoPaceNs;
+		if (!frameThrottle && ap > targetNs) {
+			targetNs = ap;
+		}
+		long now = System.nanoTime();
+		if (lastThrottleNs != 0L) {
+			long remainNs = targetNs - (now - lastThrottleNs);
+			if (remainNs > 500_000L) {
+				try {
+					Thread.sleep(remainNs / 1_000_000L, (int) (remainNs % 1_000_000L));
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				now = System.nanoTime();
+			}
+		}
+		lastThrottleNs = now;
+	}
+
 	public void flushGraphics(Image img, int x, int y, int width, int height) {
 		gc.flushGraphics(img, x, y, width, height);
 
 		if (this == Mobile.getActivePlatform()) {
+			autoPaceSample();
 			painter.run();
+			applyFrameThrottle();
 		} else {
 			try {
 				Thread.sleep(50);
@@ -632,7 +798,9 @@ public class MobilePlatform {
 		gc.flushGraphics(img, x, y, width, height);
 
 		if (this == Mobile.getActivePlatform()) {
+			autoPaceSample();
 			painter.run();
+			applyFrameThrottle();
 		} else {
 			try {
 				Thread.sleep(50);
