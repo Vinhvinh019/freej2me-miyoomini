@@ -148,13 +148,6 @@ public final class Gpu2dCommandBuffer {
         return enabled && available && !frameAborted && cmdCount > 0 && cmdBuf.position() > 0;
     }
 
-    // Content hash of the staged frame (used by auto content-rate pacing).
-    public static synchronized int pendingCrc() {
-        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
-        crc.update(cmdBuf.array(), 0, cmdBuf.position());
-        return (int) crc.getValue();
-    }
-
     // Writes staged command stream into SHM slot and returns slot index (0 or 1), or -1 if fallback needed.
     public static synchronized int commitToShm() {
         if (!hasPendingFrame()) {

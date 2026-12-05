@@ -41,16 +41,16 @@ enum MenuLevel {
 };
 
 static MenuLevel c_menuLevel = MENU_LEVEL_MAIN;
-static int c_submenuSettingsIndex = 0;  // 0..3: Hiển thị, 4..7: Điều khiển
+static int c_submenuSettingsIndex = 0;  // 0..5: Hiển thị, 6..10: Điều khiển
 static int c_submenuRmsIndex = 0;       // 0: Tạo file lưu, 1: Đọc file lưu, 2: Xóa dữ liệu, 3: Cheat RMS
 static int selected_rms_file_idx = 0;
 static std::vector<std::string> c_rmsFilesList;
 
 inline float get_settings_raw_y(int index) {
-    if (index < 4) {
+    if (index < 6) {
         return 30.0f + (float)index * 38.0f;
     } else {
-        return 216.0f + (float)(index - 4) * 38.0f;
+        return 292.0f + (float)(index - 6) * 38.0f;
     }
 }
 
@@ -59,12 +59,15 @@ static Uint32 last_menu_input_time = 0;
 static int c_menuSelectedIndex = 0;
 static int c_rotation = 0;
 static float c_speedMultiplier = 1.2f;
-static int c_scaleQuality = 0;
+static int c_scaleQuality = 1;
+static bool c_gpu2d = true;
+static bool c_frameThrottle = false;
 static bool c_showKey = false;
 static int c_showFpsPosition = 0;
 static bool c_runInBackground = false;
 static int c_dpadMode = 0;   // 0: Phím điều hướng, 1: Phím số 2 4 6 8
 static int c_okKeyMode = 0;  // 0: Phím giữa, 1: Phím số 5
+static bool c_swap0And2 = false; // Hoán đổi 0 và 2 (up) - mặc định tắt
 int c_sessionIndex = 0;
 int c_sessionCount = 1;
 std::vector<std::string> c_sessionNames;
@@ -74,6 +77,9 @@ static std::vector<std::vector<int>> c_sessionPresetRotations;
 static std::vector<std::vector<int>> c_sessionPresetScaleQualities;
 static std::vector<int> c_sessionDpadModes;
 static std::vector<int> c_sessionOkKeyModes;
+std::vector<int> c_sessionRunInBackground;
+static std::vector<int> c_sessionFrameThrottle;
+static std::vector<int> c_sessionSwap0And2;
 std::vector<SDL_Texture*> c_sessionTextures;
 
 struct ResolutionPreset {
@@ -121,12 +127,15 @@ static int confirm_selected_option = 1;
 static int orig_rotation = 0;
 static float orig_speedMultiplier = 1.2f;
 static int orig_resolutionIndex = 2;
-static int orig_scaleQuality = 0;
+static int orig_scaleQuality = 1;
+static bool orig_gpu2d = true;
+static bool orig_frameThrottle = false;
 static bool orig_showKey = false;
 static int orig_showFpsPosition = 0;
 static bool orig_runInBackground = false;
 static int orig_dpadMode = 0;
 static int orig_okKeyMode = 0;
+static bool orig_swap0And2 = false;
 static int orig_sessionIndex = 0;
 static std::vector<std::vector<int>> orig_sessionPresetRotations;
 static std::vector<std::vector<int>> orig_sessionPresetScaleQualities;
@@ -134,6 +143,9 @@ static std::vector<float> orig_sessionSpeeds;
 static std::vector<std::string> orig_sessionResolutions;
 static std::vector<int> orig_sessionDpadModes;
 static std::vector<int> orig_sessionOkKeyModes;
+static std::vector<int> orig_sessionRunInBackground;
+static std::vector<int> orig_sessionFrameThrottle;
+static std::vector<int> orig_sessionSwap0And2;
 
 static const float SPEED_STEPS[] = {
     0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f, 1.6f, 1.7f, 1.8f, 1.9f, 2.0f,
@@ -157,7 +169,7 @@ inline int get_closest_speed_step_index(float speed) {
 inline void read_freej2me_state() {
     std::ifstream file("freej2me_state.txt");
     if (file.is_open()) {
-        std::string line1, line2, line3, line4, line5, line6, line7, line8, line9, line10;
+        std::string line1, line2, line3, line4, line5, line6, line7, line8, line9, line10, line11, line12, line13, line14;
         if (std::getline(file, line1)) {
             c_sessionIndex = atoi(line1.c_str());
         }
@@ -254,7 +266,7 @@ inline void read_freej2me_state() {
                     preset_sqs.push_back(atoi(sq_val.c_str()));
                 }
                 while (preset_sqs.size() < NUM_RESOLUTION_PRESETS) {
-                    preset_sqs.push_back(0);
+                    preset_sqs.push_back(1);
                 }
                 c_sessionPresetScaleQualities.push_back(preset_sqs);
             }
@@ -262,6 +274,7 @@ inline void read_freej2me_state() {
             if (!c_sessionPresetScaleQualities.empty() && targetIdx < (int)c_sessionPresetScaleQualities.size()) {
                 if (c_resolutionIndex >= 0 && c_resolutionIndex < (int)c_sessionPresetScaleQualities[targetIdx].size()) {
                     c_scaleQuality = c_sessionPresetScaleQualities[targetIdx][c_resolutionIndex];
+                    if (c_scaleQuality < 0 || c_scaleQuality >= 4) c_scaleQuality = 1;
                 }
             }
         }
@@ -289,14 +302,58 @@ inline void read_freej2me_state() {
                 c_okKeyMode = c_sessionOkKeyModes[targetIdx];
             }
         }
+        if (std::getline(file, line11)) {
+            c_sessionRunInBackground.clear();
+            std::stringstream ss(line11);
+            std::string bg_val;
+            while (std::getline(ss, bg_val, '|')) {
+                c_sessionRunInBackground.push_back(atoi(bg_val.c_str()) != 0 ? 1 : 0);
+            }
+            int targetIdx = (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionRunInBackground.size()) ? c_sessionIndex : 0;
+            if (!c_sessionRunInBackground.empty() && targetIdx < (int)c_sessionRunInBackground.size()) {
+                c_runInBackground = (c_sessionRunInBackground[targetIdx] != 0);
+            }
+        }
+        if (std::getline(file, line12)) {
+            c_sessionFrameThrottle.clear();
+            std::stringstream ss(line12);
+            std::string thr_val;
+            while (std::getline(ss, thr_val, '|')) {
+                c_sessionFrameThrottle.push_back(atoi(thr_val.c_str()) != 0 ? 1 : 0);
+            }
+            int targetIdx = (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionFrameThrottle.size()) ? c_sessionIndex : 0;
+            if (!c_sessionFrameThrottle.empty() && targetIdx < (int)c_sessionFrameThrottle.size()) {
+                c_frameThrottle = (c_sessionFrameThrottle[targetIdx] != 0);
+            }
+        }
+        if (std::getline(file, line13)) {
+            c_sessionSwap0And2.clear();
+            std::stringstream ss(line13);
+            std::string sw_val;
+            while (std::getline(ss, sw_val, '|')) {
+                c_sessionSwap0And2.push_back(atoi(sw_val.c_str()) != 0 ? 1 : 0);
+            }
+            int targetIdx = (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionSwap0And2.size()) ? c_sessionIndex : 0;
+            if (!c_sessionSwap0And2.empty() && targetIdx < (int)c_sessionSwap0And2.size()) {
+                c_swap0And2 = (c_sessionSwap0And2[targetIdx] != 0);
+            }
+        }
+        if (std::getline(file, line14)) {
+            int pos = atoi(line14.c_str());
+            if (pos < 0 || pos > 4) pos = 0;
+            c_showFpsPosition = pos;
+        }
         file.close();
 
         while (c_sessionSpeeds.size() < (size_t)c_sessionCount) c_sessionSpeeds.push_back(1.0f);
         while (c_sessionResolutions.size() < (size_t)c_sessionCount) c_sessionResolutions.push_back("320x240");
         while (c_sessionPresetRotations.size() < (size_t)c_sessionCount) c_sessionPresetRotations.push_back(std::vector<int>(NUM_RESOLUTION_PRESETS, 0));
-        while (c_sessionPresetScaleQualities.size() < (size_t)c_sessionCount) c_sessionPresetScaleQualities.push_back(std::vector<int>(NUM_RESOLUTION_PRESETS, 0));
+        while (c_sessionPresetScaleQualities.size() < (size_t)c_sessionCount) c_sessionPresetScaleQualities.push_back(std::vector<int>(NUM_RESOLUTION_PRESETS, 1));
         while (c_sessionDpadModes.size() < (size_t)c_sessionCount) c_sessionDpadModes.push_back(0);
         while (c_sessionOkKeyModes.size() < (size_t)c_sessionCount) c_sessionOkKeyModes.push_back(0);
+        while (c_sessionRunInBackground.size() < (size_t)c_sessionCount) c_sessionRunInBackground.push_back(0);
+        while (c_sessionFrameThrottle.size() < (size_t)c_sessionCount) c_sessionFrameThrottle.push_back(0);
+        while (c_sessionSwap0And2.size() < (size_t)c_sessionCount) c_sessionSwap0And2.push_back(0);
     }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
 }
@@ -347,6 +404,22 @@ inline void write_freej2me_state() {
             fprintf(fp, "%d", c_sessionOkKeyModes[i]);
         }
         fprintf(fp, "\n");
+        for (size_t i = 0; i < c_sessionRunInBackground.size(); i++) {
+            if (i > 0) fprintf(fp, "|");
+            fprintf(fp, "%d", c_sessionRunInBackground[i]);
+        }
+        fprintf(fp, "\n");
+        for (size_t i = 0; i < c_sessionFrameThrottle.size(); i++) {
+            if (i > 0) fprintf(fp, "|");
+            fprintf(fp, "%d", c_sessionFrameThrottle[i]);
+        }
+        fprintf(fp, "\n");
+        for (size_t i = 0; i < c_sessionSwap0And2.size(); i++) {
+            if (i > 0) fprintf(fp, "|");
+            fprintf(fp, "%d", c_sessionSwap0And2[i]);
+        }
+        fprintf(fp, "\n");
+        fprintf(fp, "%d\n", c_showFpsPosition);
         fclose(fp);
     }
 }
@@ -398,11 +471,14 @@ inline void open_menu() {
     orig_speedMultiplier = c_speedMultiplier;
     orig_resolutionIndex = c_resolutionIndex;
     orig_scaleQuality = c_scaleQuality;
+    orig_gpu2d = c_gpu2d;
+    orig_frameThrottle = c_frameThrottle;
     orig_showKey = c_showKey;
     orig_showFpsPosition = c_showFpsPosition;
     orig_runInBackground = c_runInBackground;
     orig_dpadMode = c_dpadMode;
     orig_okKeyMode = c_okKeyMode;
+    orig_swap0And2 = c_swap0And2;
     orig_sessionIndex = c_sessionIndex;
     orig_sessionPresetRotations = c_sessionPresetRotations;
     orig_sessionPresetScaleQualities = c_sessionPresetScaleQualities;
@@ -410,6 +486,9 @@ inline void open_menu() {
     orig_sessionResolutions = c_sessionResolutions;
     orig_sessionDpadModes = c_sessionDpadModes;
     orig_sessionOkKeyModes = c_sessionOkKeyModes;
+    orig_sessionRunInBackground = c_sessionRunInBackground;
+    orig_sessionFrameThrottle = c_sessionFrameThrottle;
+    orig_sessionSwap0And2 = c_sessionSwap0And2;
 
     if (c_sessionCount > 0 && c_sessionIndex >= 0) {
         c_switcherIndex = c_sessionIndex + 1;
@@ -477,6 +556,9 @@ inline void apply_and_close_menu() {
     for (size_t s = 0; s < orig_sessionOkKeyModes.size() && s < c_sessionOkKeyModes.size(); s++) {
         c_sessionOkKeyModes[s] = orig_sessionOkKeyModes[s];
     }
+    for (size_t s = 0; s < orig_sessionSwap0And2.size() && s < c_sessionSwap0And2.size(); s++) {
+        c_sessionSwap0And2[s] = orig_sessionSwap0And2[s];
+    }
 
     for (size_t s = 0; s < c_sessionPresetRotations.size(); s++) {
         if (c_resolutionIndex >= 0 && c_resolutionIndex < NUM_RESOLUTION_PRESETS) {
@@ -499,6 +581,9 @@ inline void apply_and_close_menu() {
     }
     if (targetSess >= 0 && targetSess < (int)c_sessionOkKeyModes.size()) {
         c_sessionOkKeyModes[targetSess] = c_okKeyMode;
+    }
+    if (targetSess >= 0 && targetSess < (int)c_sessionSwap0And2.size()) {
+        c_sessionSwap0And2[targetSess] = c_swap0And2 ? 1 : 0;
     }
 
     if (c_sessionIndex != orig_sessionIndex) {
@@ -528,10 +613,23 @@ inline void apply_and_close_menu() {
         orig_showFpsPosition = c_showFpsPosition;
         sendCommandToJava(0x06, c_showFpsPosition);
     }
-    if (c_runInBackground != orig_runInBackground) {
-        orig_runInBackground = c_runInBackground;
-        sendCommandToJava(0x07, c_runInBackground ? 1 : 0);
+    if (c_gpu2d != orig_gpu2d) {
+        orig_gpu2d = c_gpu2d;
+        sendCommandToJava(0x25, c_gpu2d ? 1 : 0);
     }
+    if (c_frameThrottle != orig_frameThrottle) {
+        orig_frameThrottle = c_frameThrottle;
+        sendCommandToJava(0x26, c_frameThrottle ? 1 : 0);
+    }
+    orig_sessionFrameThrottle = c_sessionFrameThrottle;
+    for (size_t s = 0; s < c_sessionRunInBackground.size(); s++) {
+        int orig_bg = (s < orig_sessionRunInBackground.size()) ? orig_sessionRunInBackground[s] : 0;
+        if (c_sessionRunInBackground[s] != orig_bg) {
+            sendCommandToJava(0x07, (((int)s + 1) << 8) | (c_sessionRunInBackground[s] ? 1 : 0));
+        }
+    }
+    orig_sessionRunInBackground = c_sessionRunInBackground;
+    orig_runInBackground = c_runInBackground;
     if (c_dpadMode != orig_dpadMode) {
         orig_dpadMode = c_dpadMode;
         sendCommandToJava(0x11, c_dpadMode);
@@ -540,6 +638,11 @@ inline void apply_and_close_menu() {
         orig_okKeyMode = c_okKeyMode;
         sendCommandToJava(0x12, c_okKeyMode);
     }
+    if (c_swap0And2 != orig_swap0And2) {
+        orig_swap0And2 = c_swap0And2;
+        sendCommandToJava(0x27, c_swap0And2 ? 1 : 0);
+    }
+    orig_sessionSwap0And2 = c_sessionSwap0And2;
 
     sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
     write_freej2me_state();
@@ -576,15 +679,21 @@ inline void cancel_and_close_menu() {
     c_sessionResolutions = orig_sessionResolutions;
     c_sessionDpadModes = orig_sessionDpadModes;
     c_sessionOkKeyModes = orig_sessionOkKeyModes;
+    c_sessionRunInBackground = orig_sessionRunInBackground;
+    c_sessionFrameThrottle = orig_sessionFrameThrottle;
+    c_sessionSwap0And2 = orig_sessionSwap0And2;
 
     c_speedMultiplier = orig_speedMultiplier;
     c_runInBackground = orig_runInBackground;
     c_resolutionIndex = orig_resolutionIndex;
     c_rotation = orig_rotation;
     c_scaleQuality = orig_scaleQuality;
+    c_gpu2d = orig_gpu2d;
+    c_frameThrottle = orig_frameThrottle;
     c_showFpsPosition = orig_showFpsPosition;
     c_dpadMode = orig_dpadMode;
     c_okKeyMode = orig_okKeyMode;
+    c_swap0And2 = orig_swap0And2;
     c_sessionIndex = orig_sessionIndex;
 
     sendCommandToJava(0x02, 0); // CMD_CLOSE_MENU
@@ -667,6 +776,25 @@ inline void handle_menu_change(bool right) {
                         c_okKeyMode = c_sessionOkKeyModes[targetIdx];
                         orig_okKeyMode = c_okKeyMode;
                     }
+                    if (targetIdx >= 0 && targetIdx < (int)c_sessionRunInBackground.size()) {
+                        c_runInBackground = (c_sessionRunInBackground[targetIdx] != 0);
+                    } else {
+                        c_runInBackground = false;
+                    }
+                    if (targetIdx >= 0 && targetIdx < (int)c_sessionFrameThrottle.size()) {
+                        c_frameThrottle = (c_sessionFrameThrottle[targetIdx] != 0);
+                        orig_frameThrottle = c_frameThrottle;
+                    } else {
+                        c_frameThrottle = false;
+                        orig_frameThrottle = false;
+                    }
+                    if (targetIdx >= 0 && targetIdx < (int)c_sessionSwap0And2.size()) {
+                        c_swap0And2 = (c_sessionSwap0And2[targetIdx] != 0);
+                        orig_swap0And2 = c_swap0And2;
+                    } else {
+                        c_swap0And2 = false;
+                        orig_swap0And2 = false;
+                    }
                 }
                 break;
             case 1: { // Tốc độ game
@@ -681,9 +809,17 @@ inline void handle_menu_change(bool right) {
                 }
                 break;
             }
-            case 2: // Chạy ẩn dưới nền
+            case 2: { // Chạy ẩn dưới nền (theo từng game)
                 c_runInBackground = !c_runInBackground;
+                int currentTarget = (c_switcherIndex > 0) ? (c_switcherIndex - 1) : c_sessionIndex;
+                if (currentTarget >= 0) {
+                    if (currentTarget >= (int)c_sessionRunInBackground.size()) {
+                        c_sessionRunInBackground.resize(currentTarget + 1, 0);
+                    }
+                    c_sessionRunInBackground[currentTarget] = c_runInBackground ? 1 : 0;
+                }
                 break;
+            }
             case 3: // Cài đặt ➔
                 if (right) {
                     c_menuLevel = MENU_LEVEL_SETTINGS;
@@ -737,8 +873,8 @@ inline void handle_menu_change(bool right) {
                 }
                 break;
             }
-            case 2: { // Mượt hình ảnh
-                c_scaleQuality = 1 - c_scaleQuality;
+            case 2: { // Bộ lọc hình ảnh (GLES 3.2: 0=Gốc, 1=Cân bằng nét (Pixellate), 2=Mềm (Linear), 3=Mượt 2D (xBR))
+                c_scaleQuality = (c_scaleQuality + dir + 4) % 4;
                 for (size_t s = 0; s < c_sessionPresetScaleQualities.size(); s++) {
                     if (c_resolutionIndex >= 0 && c_resolutionIndex < NUM_RESOLUTION_PRESETS) {
                         c_sessionPresetScaleQualities[s][c_resolutionIndex] = c_scaleQuality;
@@ -746,25 +882,48 @@ inline void handle_menu_change(bool right) {
                 }
                 break;
             }
-            case 3: { // Hiển thị FPS
+            case 3: { // Tăng tốc 2D (GPU)
+                c_gpu2d = !c_gpu2d;
+                break;
+            }
+            case 4: { // Hãm tốc (24 FPS) - theo từng game
+                c_frameThrottle = !c_frameThrottle;
+                if (currentTarget >= 0) {
+                    if (currentTarget >= (int)c_sessionFrameThrottle.size()) {
+                        c_sessionFrameThrottle.resize(currentTarget + 1, 0);
+                    }
+                    c_sessionFrameThrottle[currentTarget] = c_frameThrottle ? 1 : 0;
+                }
+                break;
+            }
+            case 5: { // Hiển thị FPS
                 c_showFpsPosition = (c_showFpsPosition + dir + 5) % 5;
                 break;
             }
-            case 4: // Loại phím di chuyển
+            case 6: // Loại phím di chuyển
                 c_dpadMode = 1 - c_dpadMode;
                 if (currentTarget >= 0 && currentTarget < (int)c_sessionDpadModes.size()) {
                     c_sessionDpadModes[currentTarget] = c_dpadMode;
                 }
                 break;
-            case 5: // Loại phím OK
+            case 7: // Loại phím OK
                 c_okKeyMode = 1 - c_okKeyMode;
                 if (currentTarget >= 0 && currentTarget < (int)c_sessionOkKeyModes.size()) {
                     c_sessionOkKeyModes[currentTarget] = c_okKeyMode;
                 }
                 break;
-            case 6: // Thiết lập bàn phím
+            case 8: // Hoán đổi 0 và 2 (up) - theo từng game
+                c_swap0And2 = !c_swap0And2;
+                if (currentTarget >= 0) {
+                    if (currentTarget >= (int)c_sessionSwap0And2.size()) {
+                        c_sessionSwap0And2.resize(currentTarget + 1, 0);
+                    }
+                    c_sessionSwap0And2[currentTarget] = c_swap0And2 ? 1 : 0;
+                }
                 break;
-            case 7: // Hiển thị mã phím
+            case 9: // Thiết lập bàn phím
+                break;
+            case 10: // Hiển thị mã phím
                 c_showKey = !c_showKey;
                 break;
         }
@@ -839,79 +998,98 @@ inline void draw_menu_ui(SDL_Renderer* renderer) {
     SDL_Rect menu_box = { 24, (int)(16 + anim_window_offset_y + 0.5f), 592, 448 };
 
     if (c_menuLevel == MENU_LEVEL_MAIN) {
-        ui_draw_window_frame(renderer, menu_box, "CẤU HÌNH HỆ THỐNG");
+        ui_draw_window_frame(renderer, menu_box, "FREEJ2ME", "GLES 3.2");
 
-        // Session Switcher Tray
-        SDL_Rect tray_rect = { 38, (int)(50 + anim_window_offset_y + 0.5f), 564, 84 };
-        if (c_menuSelectedIndex == 0) {
-            ui_draw_rounded_box(renderer, tray_rect, 8, UITheme::CARD_BG_ACTIVE);
-            ui_draw_rounded_border(renderer, tray_rect, 8, UITheme::ACCENT_CYAN);
-        } else {
-            ui_draw_rounded_box(renderer, tray_rect, 8, SDL_Color{ 16, 21, 32, 255 });
-            ui_draw_rounded_border(renderer, tray_rect, 8, UITheme::CARD_BORDER);
-        }
-
-        SDL_Rect clip_rect = { 42, (int)(52 + anim_window_offset_y + 0.5f), 556, 80 };
+        // Horizontal Game Browser Strip (matches "Trình duyệt game Java" card style, horizontal scroll)
+        SDL_Rect clip_rect = { 40, (int)(58 + anim_window_offset_y + 0.5f), 560, 86 };
         SDL_RenderSetClipRect(renderer, &clip_rect);
 
-        int icon_size = 64;
-        int icon_spacing = 82;
+        int icon_size = 66;
+        int col_spacing = 82;
         int center_x = 320;
-        float start_x = (float)center_x - (anim_switcher_x * (float)icon_spacing) - (float)icon_size / 2.0f;
-        int icon_y = (int)(58 + anim_window_offset_y + 0.5f);
+        float start_x = (float)center_x - (anim_switcher_x * (float)col_spacing) - (float)icon_size / 2.0f;
+        int icon_y = (int)(68 + anim_window_offset_y + 0.5f);
 
         for (int i = 0; i <= c_sessionCount; i++) {
-            int x = (int)(start_x + i * icon_spacing + 0.5f);
-            SDL_Rect card_rect = { x - 2, icon_y - 2, icon_size + 4, icon_size + 4 };
-            
-            ui_draw_rounded_box(renderer, card_rect, 8, SDL_Color{ 22, 28, 42, 255 });
-            ui_draw_rounded_border(renderer, card_rect, 8, UITheme::CARD_BORDER);
+            int x = (int)(start_x + i * col_spacing + 0.5f);
+            if (x + icon_size < 32 || x > 608) continue;
 
+            SDL_Rect card_rect = { x - 2, icon_y - 2, icon_size + 4, icon_size + 4 };
+            ui_draw_rounded_box(renderer, card_rect, 6, UITheme::CARD_SURFACE);
+            ui_draw_rounded_border(renderer, card_rect, 6, UITheme::CARD_BORDER);
+
+            SDL_Rect dest_rect = { x, icon_y, icon_size, icon_size };
             if (i == 0) {
-                SDL_Rect plus_rect = { x + 2, icon_y + 2, icon_size - 4, icon_size - 4 };
-                ui_draw_rounded_box(renderer, plus_rect, 6, SDL_Color{ 22, 32, 48, 255 });
-                ui_draw_rounded_border(renderer, plus_rect, 6, UITheme::ACCENT_CYAN);
-                draw_string_centered(renderer, "+", x + icon_size / 2, icon_y + (icon_size - 16) / 2, 2, UITheme::ACCENT_CYAN);
+                bool add_focused = (c_menuSelectedIndex == 0 && c_switcherIndex == 0);
+                ui_draw_add_game_tile(renderer, dest_rect, add_focused);
             } else {
                 int sess_idx = i - 1;
-                SDL_Rect dest_rect = { x + 2, icon_y + 2, icon_size - 4, icon_size - 4 };
                 if (sess_idx < (int)c_sessionTextures.size() && c_sessionTextures[sess_idx] != nullptr) {
                     SDL_RenderCopy(renderer, c_sessionTextures[sess_idx], NULL, &dest_rect);
                 } else {
-                    ui_draw_rounded_box(renderer, dest_rect, 6, SDL_Color{ 45, 55, 78, 255 });
                     std::string label = (sess_idx < (int)c_sessionNames.size()) ? c_sessionNames[sess_idx] : ("G" + std::to_string(sess_idx + 1));
-                    if (label.length() > 3) label = label.substr(0, 3);
-                    draw_string_centered(renderer, label, x + icon_size / 2, icon_y + (icon_size - 16) / 2, 1, UITheme::TEXT_PRIMARY);
+                    ui_draw_java_placeholder_icon(renderer, dest_rect, label);
                 }
+
+                // Simple colored LED dot per game: Active (Blue), Background (Yellow), Paused (Smoky Gray)
+                bool sess_bg = (sess_idx >= 0 && sess_idx < (int)c_sessionRunInBackground.size() && c_sessionRunInBackground[sess_idx] != 0);
+                SessionLedStatus led = LED_STATUS_PAUSED;
+                if (sess_idx == c_sessionIndex) {
+                    led = LED_STATUS_ACTIVE;
+                } else if (sess_bg) {
+                    led = LED_STATUS_BACKGROUND;
+                }
+                ui_draw_session_status_led(renderer, x, icon_y, icon_size, icon_size, led);
             }
         }
 
-        SDL_Rect center_card_rect = { center_x - icon_size / 2 - 2, icon_y - 2, icon_size + 4, icon_size + 4 };
-        SDL_Color border_c = (c_menuSelectedIndex == 0) ? UITheme::ACCENT_GOLD : UITheme::ACCENT_CYAN;
-        ui_draw_rounded_border(renderer, center_card_rect, 8, border_c);
-        SDL_Rect inner_b = { center_card_rect.x + 1, center_card_rect.y + 1, center_card_rect.w - 2, center_card_rect.h - 2 };
-        ui_draw_rounded_border(renderer, inner_b, 7, border_c);
+        // Sharp Java-Grid selection frame when switcher row is focused
+        if (c_menuSelectedIndex == 0) {
+            ui_draw_grid_selection_frame(renderer, center_x - icon_size / 2, icon_y, icon_size);
+        }
 
         SDL_RenderSetClipRect(renderer, NULL);
 
-        if (c_menuSelectedIndex == 0) {
-            int badge_y = (int)(140 + anim_window_offset_y + 0.5f);
-            std::string name_str = "";
-            if (c_switcherIndex == 0) {
-                name_str = "THÊM GAME MỚI (+)";
-            } else {
-                int sess_idx = c_switcherIndex - 1;
-                if (sess_idx >= 0 && sess_idx < (int)c_sessionNames.size()) {
-                    name_str = c_sessionNames[sess_idx];
-                }
+        // Full-width game name row under switcher (only a tiny LED dot + full game name, no status text)
+        int info_y = (int)(150 + anim_window_offset_y + 0.5f);
+        std::string focus_name = "";
+        bool show_led_dot = false;
+        SDL_Color led_col = UITheme::TEXT_MUTED;
+
+        int disp_idx = (c_menuSelectedIndex == 0) ? c_switcherIndex : (c_sessionIndex + 1);
+        if (disp_idx == 0) {
+            focus_name = "Thêm game mới";
+        } else {
+            int sess_idx = disp_idx - 1;
+            if (sess_idx >= 0 && sess_idx < (int)c_sessionNames.size()) {
+                focus_name = c_sessionNames[sess_idx];
             }
-            if (!name_str.empty()) {
-                int tw = get_string_width(renderer, name_str, 1);
-                SDL_Rect badge_rect = { 320 - tw / 2 - 8, badge_y - 2, tw + 16, 20 };
-                ui_draw_rounded_box(renderer, badge_rect, 4, SDL_Color{ 16, 24, 38, 240 });
-                ui_draw_rounded_border(renderer, badge_rect, 4, SDL_Color{ 40, 60, 90, 255 });
-                draw_string_centered(renderer, name_str, 320, badge_y, 1, UITheme::ACCENT_CYAN);
-            }
+            show_led_dot = true;
+            bool sess_bg = (sess_idx >= 0 && sess_idx < (int)c_sessionRunInBackground.size() && c_sessionRunInBackground[sess_idx] != 0);
+            SessionLedStatus led = LED_STATUS_PAUSED;
+            if (sess_idx == c_sessionIndex) led = LED_STATUS_ACTIVE;
+            else if (sess_bg) led = LED_STATUS_BACKGROUND;
+            led_col = ui_get_led_color(led);
+        }
+
+        int max_name_w = show_led_dot ? 536 : 552;
+        std::string orig_name = focus_name;
+        while (focus_name.length() > 3 && get_string_width(renderer, focus_name + "...", 1) > max_name_w) {
+            utf8_pop_back(focus_name);
+        }
+        if (focus_name != orig_name) {
+            focus_name += "...";
+        }
+
+        int name_w = get_string_width(renderer, focus_name, 1);
+        int total_w = show_led_dot ? (name_w + 14) : name_w;
+        int start_draw_x = 320 - total_w / 2;
+        if (show_led_dot) {
+            SDL_Rect dot = { start_draw_x, info_y + 5, 8, 8 };
+            ui_draw_rounded_box(renderer, dot, 4, led_col);
+            draw_string(renderer, focus_name, start_draw_x + 14, info_y, 1, (c_menuSelectedIndex == 0) ? UITheme::TEXT_PRIMARY : UITheme::TEXT_SECONDARY);
+        } else {
+            draw_string(renderer, focus_name, start_draw_x, info_y, 1, (c_menuSelectedIndex == 0) ? UITheme::ACCENT_CYAN : UITheme::TEXT_SECONDARY);
         }
 
         char speed_buf[32];
@@ -941,19 +1119,19 @@ inline void draw_menu_ui(SDL_Renderer* renderer) {
         int row_height = 38;
         int card_height = 34;
 
-        SDL_Rect list_clip = { 38, (int)(164 + anim_window_offset_y + 0.5f), 564, 250 };
+        SDL_Rect list_clip = { 40, (int)(176 + anim_window_offset_y + 0.5f), 560, 236 };
         SDL_RenderSetClipRect(renderer, &list_clip);
 
         if (anim_menu_alpha > 0.02f && c_menuSelectedIndex >= 1) {
-            int sel_bar_y = (int)(168 + (c_menuSelectedIndex - 1) * row_height - anim_main_menu_scroll + anim_window_offset_y + 0.5f);
-            ui_draw_selection_bar(renderer, 44, sel_bar_y, 542, card_height);
+            int sel_bar_y = (int)(anim_menu_y - anim_main_menu_scroll + anim_window_offset_y + 0.5f);
+            ui_draw_selection_bar(renderer, 40, sel_bar_y, 560, card_height);
         }
 
         for (int i = 1; i <= 6; i++) {
-            int y = (int)(168 + (i - 1) * row_height - anim_main_menu_scroll + anim_window_offset_y + 0.5f);
+            int y = (int)(178 + (i - 1) * row_height - anim_main_menu_scroll + anim_window_offset_y + 0.5f);
             bool is_sel = (i == c_menuSelectedIndex);
             std::string val_or_desc = items[i].is_arrow ? items[i].desc : items[i].value;
-            ui_draw_menu_row(renderer, 44, y, 542, card_height, items[i].label, val_or_desc, opt_x, is_sel, items[i].is_toggle, items[i].toggle_state, items[i].is_arrow, false);
+            ui_draw_menu_row(renderer, 40, y, 560, card_height, items[i].label, val_or_desc, opt_x, is_sel, items[i].is_toggle, items[i].toggle_state, items[i].is_arrow, false);
         }
 
         SDL_RenderSetClipRect(renderer, NULL);
@@ -975,6 +1153,8 @@ inline void draw_menu_ui(SDL_Renderer* renderer) {
         std::string rotation_str = std::to_string(c_rotation * 90) + " độ";
         std::string resolution_str = RESOLUTION_PRESETS[c_resolutionIndex].label;
         std::string showfps_str = (c_showFpsPosition > 0) ? ("Vị trí " + std::to_string(c_showFpsPosition)) : "Tắt";
+        static const char* SHADER_LABELS[4] = { "Gốc (Nearest)", "Cân bằng nét (Pixellate)", "Mềm (Linear)", "Mượt 2D (xBR)" };
+        std::string shader_str = SHADER_LABELS[(c_scaleQuality >= 0 && c_scaleQuality < 4) ? c_scaleQuality : 1];
 
         struct SubMenuItem {
             std::string label;
@@ -986,11 +1166,14 @@ inline void draw_menu_ui(SDL_Renderer* renderer) {
         SubMenuItem items[] = {
             { "Độ phân giải", resolution_str, false, false },
             { "Xoay màn hình", rotation_str, false, false },
-            { "Mượt hình ảnh", "", true, c_scaleQuality == 1 },
+            { "Bộ lọc hình ảnh", shader_str, false, false },
+            { "Tăng tốc 2D (GPU)", "", true, c_gpu2d },
+            { "Hãm tốc (24 FPS)", "", true, c_frameThrottle },
             { "Hiển thị FPS", showfps_str, false, false },
             { "Loại phím di chuyển", (c_dpadMode == 1 ? "Phím số 2 4 6 8" : "Phím điều hướng"), false, false },
             { "Loại phím OK", (c_okKeyMode == 1 ? "Phím số 5" : "Phím giữa"), false, false },
-            { "Thiết lập bàn phím", "[Nhấn A / Start]", false, false },
+            { "Hoán đổi 0 và 2 (up)", "", true, c_swap0And2 },
+            { "Thiết lập bàn phím", "Nhấn A", false, false },
             { "Hiển thị mã phím", "", true, c_showKey }
         };
 
@@ -1001,27 +1184,27 @@ inline void draw_menu_ui(SDL_Renderer* renderer) {
         SDL_RenderSetClipRect(renderer, &view_clip);
 
         int h1_y = (int)(56 + 6 - anim_settings_scroll + anim_window_offset_y + 0.5f);
-        draw_string(renderer, "HIỂN THỊ", 50, h1_y, 1, UITheme::ACCENT_CYAN);
+        draw_string(renderer, "HIỂN THỊ", 46, h1_y, 1, UITheme::ACCENT_CYAN);
         int h1_tw = get_string_width(renderer, "HIỂN THỊ", 1);
-        SDL_SetRenderDrawColor(renderer, 35, 52, 75, 255);
-        SDL_RenderDrawLine(renderer, 50 + h1_tw + 12, h1_y + 8, 582, h1_y + 8);
+        SDL_SetRenderDrawColor(renderer, 38, 48, 66, 255);
+        SDL_RenderDrawLine(renderer, 46 + h1_tw + 12, h1_y + 8, 588, h1_y + 8);
 
-        int h2_y = (int)(56 + 190 - anim_settings_scroll + anim_window_offset_y + 0.5f);
-        draw_string(renderer, "ĐIỀU KHIỂN", 50, h2_y, 1, UITheme::ACCENT_GOLD);
+        int h2_y = (int)(56 + 266 - anim_settings_scroll + anim_window_offset_y + 0.5f);
+        draw_string(renderer, "ĐIỀU KHIỂN", 46, h2_y, 1, UITheme::ACCENT_CYAN);
         int h2_tw = get_string_width(renderer, "ĐIỀU KHIỂN", 1);
-        SDL_SetRenderDrawColor(renderer, 65, 54, 30, 255);
-        SDL_RenderDrawLine(renderer, 50 + h2_tw + 12, h2_y + 8, 582, h2_y + 8);
+        SDL_SetRenderDrawColor(renderer, 38, 48, 66, 255);
+        SDL_RenderDrawLine(renderer, 46 + h2_tw + 12, h2_y + 8, 588, h2_y + 8);
 
         int sel_bar_y = (int)(56 + get_settings_raw_y(c_submenuSettingsIndex) - anim_settings_scroll + anim_window_offset_y + 0.5f);
-        ui_draw_selection_bar(renderer, 44, sel_bar_y, 542, card_height);
+        ui_draw_selection_bar(renderer, 40, sel_bar_y, 548, card_height);
 
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 11; i++) {
             int y = (int)(56 + get_settings_raw_y(i) - anim_settings_scroll + anim_window_offset_y + 0.5f);
             bool is_sel = (i == c_submenuSettingsIndex);
-            ui_draw_menu_row(renderer, 44, y, 542, card_height, items[i].label, items[i].value, opt_x, is_sel, items[i].is_toggle, items[i].toggle_state, false, false);
+            ui_draw_menu_row(renderer, 40, y, 548, card_height, items[i].label, items[i].value, opt_x, is_sel, items[i].is_toggle, items[i].toggle_state, false, false);
         }
 
-        ui_draw_scrollbar(renderer, 592, (int)(56 + anim_window_offset_y + 0.5f), 356, 364, 356, anim_settings_scroll);
+        ui_draw_scrollbar(renderer, 592, (int)(56 + anim_window_offset_y + 0.5f), 356, 496, 356, anim_settings_scroll);
 
         SDL_RenderSetClipRect(renderer, NULL);
 
@@ -1179,10 +1362,14 @@ inline void menu_dispatch_action(MenuAction act) {
                     if (confirm_target_idx < (int)c_sessionResolutions.size()) {
                         c_sessionResolutions.erase(c_sessionResolutions.begin() + confirm_target_idx);
                     }
+                    if (confirm_target_idx < (int)c_sessionRunInBackground.size()) {
+                        c_sessionRunInBackground.erase(c_sessionRunInBackground.begin() + confirm_target_idx);
+                    }
                     orig_sessionPresetRotations = c_sessionPresetRotations;
                     orig_sessionPresetScaleQualities = c_sessionPresetScaleQualities;
                     orig_sessionSpeeds = c_sessionSpeeds;
                     orig_sessionResolutions = c_sessionResolutions;
+                    orig_sessionRunInBackground = c_sessionRunInBackground;
 
                     c_sessionCount = (int)c_sessionNames.size();
                     if (c_switcherIndex > c_sessionCount) {
@@ -1363,8 +1550,17 @@ inline void menu_dispatch_action(MenuAction act) {
                 case 1: // Tốc độ game
                     handle_menu_change(true);
                     break;
-                case 2: // Chạy ẩn dưới nền
+                case 2: // Chạy ẩn dưới nền (theo từng game)
                     c_runInBackground = !c_runInBackground;
+                    {
+                        int currentTarget = (c_switcherIndex > 0) ? (c_switcherIndex - 1) : c_sessionIndex;
+                        if (currentTarget >= 0) {
+                            if (currentTarget >= (int)c_sessionRunInBackground.size()) {
+                                c_sessionRunInBackground.resize(currentTarget + 1, 0);
+                            }
+                            c_sessionRunInBackground[currentTarget] = c_runInBackground ? 1 : 0;
+                        }
+                    }
                     break;
                 case 3: // Cài đặt
                     c_menuLevel = MENU_LEVEL_SETTINGS;
@@ -1402,22 +1598,26 @@ inline void menu_dispatch_action(MenuAction act) {
             cancel_and_close_menu();
         }
     } else if (c_menuLevel == MENU_LEVEL_SETTINGS) {
-        if (act == ACT_UP) c_submenuSettingsIndex = (c_submenuSettingsIndex - 1 + 8) % 8;
-        else if (act == ACT_DOWN) c_submenuSettingsIndex = (c_submenuSettingsIndex + 1) % 8;
+        if (act == ACT_UP) c_submenuSettingsIndex = (c_submenuSettingsIndex - 1 + 11) % 11;
+        else if (act == ACT_DOWN) c_submenuSettingsIndex = (c_submenuSettingsIndex + 1) % 11;
         else if (act == ACT_LEFT) handle_menu_change(false);
         else if (act == ACT_RIGHT) handle_menu_change(true);
         else if (act == ACT_SELECT) {
             if (c_submenuSettingsIndex == 2) {
-                c_scaleQuality = 1 - c_scaleQuality;
+                c_scaleQuality = (c_scaleQuality + 1) % 4;
                 for (size_t s = 0; s < c_sessionPresetScaleQualities.size(); s++) {
                     if (c_resolutionIndex >= 0 && c_resolutionIndex < NUM_RESOLUTION_PRESETS) {
                         c_sessionPresetScaleQualities[s][c_resolutionIndex] = c_scaleQuality;
                     }
                 }
-            } else if (c_submenuSettingsIndex == 6) {
+            } else if (c_submenuSettingsIndex == 3) {
+                c_gpu2d = !c_gpu2d;
+            } else if (c_submenuSettingsIndex == 4 || c_submenuSettingsIndex == 8) {
+                handle_menu_change(true);
+            } else if (c_submenuSettingsIndex == 9) {
                 sendCommandToJava(0x0A, 0); // CMD_SHOW_KEY_CONFIG
                 apply_and_close_menu();
-            } else if (c_submenuSettingsIndex == 7) {
+            } else if (c_submenuSettingsIndex == 10) {
                 c_showKey = !c_showKey;
             } else {
                 handle_menu_change(true);

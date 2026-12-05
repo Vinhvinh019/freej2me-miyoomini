@@ -243,13 +243,21 @@ public class Mobile {
 		}
 	}
 
+	public static boolean shouldPausePlatform(MobilePlatform p) {
+		if (p == null) return false;
+		if (p.runInBackground) return false;
+		if (p != getActivePlatform()) return true;
+		if (systemMenuOpen) return true;
+		return false;
+	}
+
 	public static void sleep(long millis) throws InterruptedException {
 		MobilePlatform p = threadPlatform.get();
 		if (p != null && p.isDestroyed) {
 			Thread.sleep(Long.MAX_VALUE);
 			return;
 		}
-		if (p != null && p != getActivePlatform() && !runInBackground) {
+		if (shouldPausePlatform(p)) {
 			Thread.sleep(50);
 			return;
 		}
@@ -270,7 +278,7 @@ public class Mobile {
 			Thread.sleep(Long.MAX_VALUE);
 			return;
 		}
-		if (p != null && p != getActivePlatform() && !runInBackground) {
+		if (shouldPausePlatform(p)) {
 			Thread.sleep(50);
 			return;
 		}
@@ -305,12 +313,16 @@ public class Mobile {
 			Thread.sleep(Long.MAX_VALUE);
 			return;
 		}
-		if (p != null && p != getActivePlatform() && !runInBackground) {
+		if (shouldPausePlatform(p)) {
 			Thread.sleep(50);
 			return;
 		}
 		double speed = (p != null) ? p.getSpeedMultiplier() : defaultTimeState.speedMultiplier;
-		obj.wait((long) (timeout / speed));
+		long t = (long) (timeout / speed);
+		if (timeout > 0 && t == 0) {
+			t = 1;
+		}
+		obj.wait(t);
 	}
 
 	public static void wait(Object obj, long timeout, int nanos) throws InterruptedException {
@@ -319,13 +331,16 @@ public class Mobile {
 			Thread.sleep(Long.MAX_VALUE);
 			return;
 		}
-		if (p != null && p != getActivePlatform() && !runInBackground) {
+		if (shouldPausePlatform(p)) {
 			Thread.sleep(50);
 			return;
 		}
 		double speed = (p != null) ? p.getSpeedMultiplier() : defaultTimeState.speedMultiplier;
 		long totalNanos = timeout * 1000000L + nanos;
 		long scaledNanos = (long) (totalNanos / speed);
+		if (totalNanos > 0 && scaledNanos == 0) {
+			scaledNanos = 1L;
+		}
 		obj.wait(scaledNanos / 1000000L, (int) (scaledNanos % 1000000L));
 	}
 
@@ -427,11 +442,11 @@ public class Mobile {
 						sbSq.append(",");
 					int pw_preset = org.recompile.freej2me.Anbu.RESOLUTION_PRESETS[r][0];
 					int ph_preset = org.recompile.freej2me.Anbu.RESOLUTION_PRESETS[r][1];
-					int sq = 0;
+					int sq = 1;
 					try {
 						sq = Integer.parseInt(org.recompile.freej2me.SDLConfig.getGlobal(
 								"scaleQuality_" + pw_preset + "x" + ph_preset,
-								org.recompile.freej2me.SDLConfig.getGlobal("scaleQuality", "0")));
+								org.recompile.freej2me.SDLConfig.getGlobal("scaleQuality", "1")));
 					} catch (Throwable ignored) {}
 					sbSq.append(sq);
 				}
@@ -468,11 +483,58 @@ public class Mobile {
 			}
 			pw.println(sbOk.toString());
 
+			// Line 11: Per-game runInBackground flags of all sessions (0 or 1)
+			StringBuilder sbBg = new StringBuilder();
+			for (int i = 0; i < sessions.size(); i++) {
+				if (i > 0)
+					sbBg.append("|");
+				int bg = 0;
+				if (sessions.get(i).platform != null) {
+					bg = sessions.get(i).platform.runInBackground ? 1 : 0;
+				}
+				sbBg.append(bg);
+			}
+			pw.println(sbBg.toString());
+
+			// Line 12: Per-game frameThrottle flags of all sessions (0 or 1)
+			StringBuilder sbThr = new StringBuilder();
+			for (int i = 0; i < sessions.size(); i++) {
+				if (i > 0)
+					sbThr.append("|");
+				int thr = 0;
+				if (sessions.get(i).platform != null) {
+					thr = sessions.get(i).platform.frameThrottle ? 1 : 0;
+				}
+				sbThr.append(thr);
+			}
+			pw.println(sbThr.toString());
+
+			// Line 13: Per-game swap0And2 flags of all sessions (0 or 1)
+			StringBuilder sbSwap = new StringBuilder();
+			for (int i = 0; i < sessions.size(); i++) {
+				if (i > 0)
+					sbSwap.append("|");
+				int sw = 0;
+				if (sessions.get(i).platform != null) {
+					sw = sessions.get(i).platform.swap0And2 ? 1 : 0;
+				}
+				sbSwap.append(sw);
+			}
+			pw.println(sbSwap.toString());
+
+			// Line 14: Global showFpsPosition (0..4)
+			int fpsPos = org.recompile.freej2me.Anbu.showFpsPosition;
+			if (fpsPos < 0 || fpsPos > 4) {
+				fpsPos = 0;
+			}
+			pw.println(fpsPos);
+
 			pw.close();
 			System.out.println("[SessionManager] Saved state to freej2me_state.txt. Active=" + activeSessionIndex
 					+ ", Count=" + sessions.size() + ", Speeds=" + sbSpeeds.toString() + ", Res=" + sbRes.toString()
 					+ ", Rot=" + sbRot.toString() + ", Sq=" + sbSq.toString() + ", Dpad=" + sbDpad.toString()
-					+ ", Ok=" + sbOk.toString());
+					+ ", Ok=" + sbOk.toString() + ", Bg=" + sbBg.toString() + ", Thr=" + sbThr.toString()
+					+ ", Swap=" + sbSwap.toString() + ", FpsPos=" + fpsPos);
 		} catch (Exception e) {
 			e.printStackTrace();
 		}
@@ -552,7 +614,7 @@ public class Mobile {
 					javax.microedition.midlet.MIDlet.properties));
 			if (platform != null) {
 				platform.clearKeyStates();
-				if (runInBackground) {
+				if (platform.runInBackground) {
 					platform.pauseAudio();
 				} else {
 					if (platform.loader != null && platform.loader.mainInst != null) {
@@ -573,11 +635,12 @@ public class Mobile {
 		javax.microedition.midlet.MIDlet.properties = target.properties;
 		if (target.platform != null) {
 			javax.microedition.midlet.MIDlet.gameFileDir = target.platform.gameFileDir;
+			runInBackground = target.platform.runInBackground;
 		}
 
 		// 4. Resume the new active game
 		if (platform != null) {
-			if (runInBackground) {
+			if (platform.runInBackground) {
 				platform.resumeAudio();
 			} else {
 				if (platform.loader != null && platform.loader.mainInst != null) {
@@ -592,6 +655,33 @@ public class Mobile {
 			org.recompile.freej2me.Anbu.instance.onSessionSwitched();
 		} else {
 			saveStateFile();
+		}
+	}
+
+	private static void safeDestroyLoader(final MIDletLoader loader) {
+		if (loader == null) {
+			return;
+		}
+		Thread t = new Thread(new Runnable() {
+			@Override
+			public void run() {
+				try {
+					loader.destroy();
+				} catch (Throwable ex) {
+					ex.printStackTrace();
+				}
+			}
+		}, "MIDlet-Destroy");
+		t.setDaemon(true);
+		t.start();
+		try {
+			t.join(500);
+			if (t.isAlive()) {
+				System.err.println("[SessionManager] loader.destroy() timed out after 500ms, forcing cleanup.");
+				t.interrupt();
+			}
+		} catch (InterruptedException ignored) {
+			Thread.currentThread().interrupt();
 		}
 	}
 
@@ -613,19 +703,14 @@ public class Mobile {
 			org.recompile.freej2me.SessionLogger.log("GAME_RESTART", "User", "Restarting session " + index + ": " + oldSession.appName + " (" + jarPath + ")");
 
 			// 1. Clean up old platform and resources
+			Gpu2dCommandBuffer.resetFrame();
 			if (org.recompile.freej2me.Anbu.instance != null && org.recompile.freej2me.Anbu.instance.virtualKeyboard != null) {
 				org.recompile.freej2me.Anbu.instance.virtualKeyboard.setActive(false);
 			}
 			if (oldSession.platform != null) {
 				oldSession.platform.clearKeyStates();
 				oldSession.platform.pauseAudio();
-				if (oldSession.platform.loader != null) {
-					try {
-						oldSession.platform.loader.destroy();
-					} catch (Throwable t) {
-						t.printStackTrace();
-					}
-				}
+				safeDestroyLoader(oldSession.platform.loader);
 				oldSession.platform.destroyAllResources();
 			}
 
@@ -679,13 +764,7 @@ public class Mobile {
 		if (sessionToClose.platform != null) {
 			sessionToClose.platform.clearKeyStates();
 			sessionToClose.platform.pauseAudio();
-			if (sessionToClose.platform.loader != null) {
-				try {
-					sessionToClose.platform.loader.destroy();
-				} catch (Throwable t) {
-					t.printStackTrace();
-				}
-			}
+			safeDestroyLoader(sessionToClose.platform.loader);
 			sessionToClose.platform.destroyAllResources();
 		}
 
@@ -742,7 +821,7 @@ public class Mobile {
 						javax.microedition.midlet.MIDlet.properties));
 				if (platform != null) {
 					platform.clearKeyStates();
-					if (runInBackground) {
+					if (platform.runInBackground) {
 						platform.pauseAudio();
 					} else {
 						if (platform.loader != null && platform.loader.mainInst != null) {

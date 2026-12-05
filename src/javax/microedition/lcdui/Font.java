@@ -54,6 +54,61 @@ public final class Font {
 	public FontMetrics fm;
 	public java.awt.Font awtFont;
 
+	private static volatile java.awt.Font cjkBaseFont = null;
+	private static volatile boolean cjkInitDone = false;
+	private java.awt.Font cjkAwtFont = null;
+	private FontMetrics cjkFm = null;
+
+	private static java.awt.Font getCjkBaseFont() {
+		if (!cjkInitDone) {
+			synchronized (Font.class) {
+				if (!cjkInitDone) {
+					String[] candidates = {
+						"/opt/zulu/lib/fonts/zpix.ttf",
+						"/opt/zulu/lib/fonts/MiSans-Normal.ttf",
+						"/usr/share/fonts/truetype/noto/NotoSansSC-VF.ttf"
+					};
+					for (String path : candidates) {
+						try {
+							File f = new File(path);
+							if (f.exists()) {
+								cjkBaseFont = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, f);
+								System.err.println("[Font] Loaded CJK fallback font: " + path);
+								break;
+							}
+						} catch (Throwable ignored) {}
+					}
+					if (cjkBaseFont == null) {
+						cjkBaseFont = new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.PLAIN, 12);
+					}
+					cjkInitDone = true;
+				}
+			}
+		}
+		return cjkBaseFont;
+	}
+
+	private void ensureCjkDerived() {
+		if (cjkAwtFont == null) {
+			cjkAwtFont = getCjkBaseFont().deriveFont(style, convertSize(size));
+			BufferedImage bi = new BufferedImage(1, 1, BufferedImage.TYPE_BYTE_BINARY);
+			Graphics2D g = bi.createGraphics();
+			cjkFm = g.getFontMetrics(cjkAwtFont);
+			g.dispose();
+		}
+	}
+
+	public java.awt.Font resolveFontFor(String str) {
+		if (str == null || str.isEmpty() || awtFont == null) {
+			return awtFont;
+		}
+		if (awtFont.canDisplayUpTo(str) == -1) {
+			return awtFont;
+		}
+		ensureCjkDerived();
+		return (cjkAwtFont != null) ? cjkAwtFont : awtFont;
+	}
+
 	// private static final int[] sizes = {22, 18, 26};
 
 	private Font(int fontFace, int fontStyle, int fontSize) {
@@ -139,6 +194,12 @@ public final class Font {
 		 * return 0;
 		 * }
 		 */
+		if (awtFont != null && !awtFont.canDisplay(ch)) {
+			ensureCjkDerived();
+			if (cjkFm != null) {
+				return cjkFm.charWidth(ch);
+			}
+		}
 		if ((ch >= 0x4E00 && ch <= 0x9FFF) || (ch >= 0x3400 && ch <= 0x4DBF)) {
 			return 8;
 		}

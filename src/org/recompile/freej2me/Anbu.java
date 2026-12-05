@@ -156,12 +156,12 @@ public class Anbu {
 	};
 	private final int[] configuredKeys = new int[keyNames.length];
 	private int lastPressedCode = 0;
-	private int scaleQuality = 0;
+	private int scaleQuality = 1;
 
 	private SDLConfig config;
 	private int fps = 16;
 	private int showfps = 0;
-	private int showFpsPosition = 0;
+	public static int showFpsPosition = 0;
 	private int IncCharWidth = 0;
 	private long lastFpsMeasureTime = 0;
 	private int fpsCount = 0;
@@ -320,11 +320,12 @@ public class Anbu {
 		settingsChanged();
 		GetConfigKey();
 		String sqVal = SDLConfig.getGlobal("scaleQuality_" + lcdWidth + "x" + lcdHeight,
-				SDLConfig.getGlobal("scaleQuality", "0"));
-		if (sqVal.equals("1")) {
+				SDLConfig.getGlobal("scaleQuality", "1"));
+		try {
+			scaleQuality = Integer.parseInt(sqVal);
+			if (scaleQuality < 0 || scaleQuality >= 4) scaleQuality = 1;
+		} catch (Throwable ignored) {
 			scaleQuality = 1;
-		} else {
-			scaleQuality = 0;
 		}
 
 		// au.start(soundLevel);
@@ -505,7 +506,7 @@ public class Anbu {
 						.parseInt(SDLConfig.getGlobal("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
 				scaleQuality = Integer
 						.parseInt(SDLConfig.getGlobal("scaleQuality_" + lcdWidth + "x" + lcdHeight,
-								SDLConfig.getGlobal("scaleQuality", "0")));
+								SDLConfig.getGlobal("scaleQuality", "1")));
 			}
 
 			if (configuringKeys) {
@@ -1382,6 +1383,7 @@ public class Anbu {
 		showKey = Boolean.parseBoolean(config.settings.getOrDefault("showKey", "false"));
 		dpadMode = Integer.parseInt(config.settings.getOrDefault("dpadMode", "0"));
 		okKeyMode = Integer.parseInt(config.settings.getOrDefault("okKeyMode", "0"));
+		swap0And2 = Boolean.parseBoolean(config.settings.getOrDefault("swap0And2", "false"));
 		try {
 			showFpsPosition = Integer.parseInt(config.settings.getOrDefault("showFpsPosition", "0"));
 		} catch (Exception e) {
@@ -1666,6 +1668,7 @@ public class Anbu {
 	public static Boolean showKey = false;
 	public static int dpadMode = 0; // 0: Directional keys, 1: Numpad 2 4 6 8
 	public static int okKeyMode = 0; // 0: Middle Softkey, 1: Numpad 5
+	public static boolean swap0And2 = false; // Swap Num0 and Up / Num2
 	public static int screenRotation = 0;
 	public static volatile int leftJoyX = 0;
 	public static volatile int leftJoyY = 0;
@@ -1686,7 +1689,7 @@ public class Anbu {
 		this.lcdHeight = h;
 		this.screenRotation = Integer.parseInt(SDLConfig.getGlobal("rotation_" + w + "x" + h, "0"));
 		this.scaleQuality = Integer.parseInt(SDLConfig.getGlobal("scaleQuality_" + w + "x" + h,
-				SDLConfig.getGlobal("scaleQuality", "0")));
+				SDLConfig.getGlobal("scaleQuality", "1")));
 	}
 
 	private void applyIncCharWidth(int value) {
@@ -1720,9 +1723,10 @@ public class Anbu {
 		speedMultiplier = (float) p.getSpeedMultiplier();
 		dpadMode = Integer.parseInt(config != null ? config.settings.getOrDefault("dpadMode", "0") : "0");
 		okKeyMode = Integer.parseInt(config != null ? config.settings.getOrDefault("okKeyMode", "0") : "0");
+		swap0And2 = Boolean.parseBoolean(config != null ? config.settings.getOrDefault("swap0And2", "false") : "false");
 		screenRotation = Integer.parseInt(SDLConfig.getGlobal("rotation_" + lcdWidth + "x" + lcdHeight, "0"));
 		scaleQuality = Integer.parseInt(SDLConfig.getGlobal("scaleQuality_" + lcdWidth + "x" + lcdHeight,
-				SDLConfig.getGlobal("scaleQuality", "0")));
+				SDLConfig.getGlobal("scaleQuality", "1")));
 		IncCharWidth = Integer.parseInt(config != null ? config.settings.getOrDefault("IncCharWidth", "0") : "0");
 		GetConfigKey();
 		configuringKeys = false;
@@ -1834,6 +1838,7 @@ public class Anbu {
 				SDLConfig.setGlobal("showFpsPosition", String.valueOf(showFpsPosition));
 				guideShowing = false;
 				forceRepaint();
+				org.recompile.mobile.Mobile.saveStateFile();
 				break;
 
 			case 0x07: // CMD_SET_RUN_IN_BACKGROUND (per-game: high byte = sessionIdx+1, bit0 = enabled)
@@ -1904,11 +1909,12 @@ public class Anbu {
 						if (ap.config != null) {
 							ap.config.settings.put("width", String.valueOf(newW));
 							ap.config.settings.put("height", String.valueOf(newH));
+							ap.config.settings.put("customRes", "true");
 							ap.config.saveConfig();
 						}
 						screenRotation = Integer.parseInt(SDLConfig.getGlobal("rotation_" + newW + "x" + newH, "0"));
 						scaleQuality = Integer.parseInt(SDLConfig.getGlobal("scaleQuality_" + newW + "x" + newH,
-								SDLConfig.getGlobal("scaleQuality", "0")));
+								SDLConfig.getGlobal("scaleQuality", "1")));
 						if (resChanged) {
 							new Thread(new Runnable() {
 								public void run() {
@@ -1966,6 +1972,21 @@ public class Anbu {
 						apThrottle.config.saveGameConfigOnly();
 					}
 				}
+				Mobile.saveStateFile();
+				break;
+
+			case 0x27: // CMD_SET_SWAP_0_2 (Per-game swap Num0 and Up / Num2)
+				swap0And2 = (value == 1);
+				MobilePlatform apSwap = Mobile.getActivePlatform();
+				if (apSwap != null) {
+					apSwap.swap0And2 = swap0And2;
+					if (apSwap.config != null) {
+						apSwap.config.settings.put("swap0And2", String.valueOf(swap0And2));
+						apSwap.config.saveGameConfigOnly();
+					}
+				}
+				guideShowing = false;
+				forceRepaint();
 				Mobile.saveStateFile();
 				break;
 
@@ -2492,6 +2513,9 @@ public class Anbu {
 		}
 
 		if (keycode == keyMap.get("Up") || keycode == 0x5001) {
+			if (swap0And2) {
+				return Mobile.KEY_NUM0;
+			}
 			return (dpadMode == 1) ? Mobile.KEY_NUM2 : Mobile.NOKIA_UP;
 		}
 		if (keycode == keyMap.get("Down") || keycode == 0x5002) {
@@ -2524,6 +2548,9 @@ public class Anbu {
 		} else if (keycode == keyMap.get("OK"))
 			return (okKeyMode == 1) ? Mobile.KEY_NUM5 : Mobile.NOKIA_SOFT3;
 		else if (keycode == keyMap.get("Num0")) {
+			if (swap0And2) {
+				return (dpadMode == 1) ? Mobile.KEY_NUM2 : Mobile.NOKIA_UP;
+			}
 			return Mobile.KEY_NUM0;
 		}
 		return 0;

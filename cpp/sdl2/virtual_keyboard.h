@@ -4,6 +4,7 @@
 #include <string>
 #include <cstring>
 #include "font8x8.h"
+#include "ui_renderer.h"
 #include "ipc_protocol.h"
 
 // Virtual Keyboard State
@@ -82,69 +83,76 @@ inline void vk_poll_state() {
 inline float get_key_weight(const char* label) {
     if (!label) return 1.0f;
     if (strcmp(label, "Space") == 0) return 2.4f;
-    if (strcmp(label, "Shift") == 0) return 1.5f;
-    if (strcmp(label, "OK") == 0)    return 1.6f;
-    if (strcmp(label, "<-") == 0)    return 1.5f;
+    if (strcmp(label, "Shift") == 0) return 1.4f;
+    if (strcmp(label, "OK") == 0)    return 1.8f;
+    if (strcmp(label, "<-") == 0)    return 1.4f;
     return 1.0f;
-}
-
-inline int vk_draw_string(SDL_Renderer* r, const char* s, int x, int y, int scale, SDL_Color col) {
-    draw_string(r, std::string(s), x, y, scale, col);
-    return (int)strlen(s) * VK_FONT_W * scale;
-}
-
-inline int vk_string_width(const char* s, int scale) {
-    return (int)strlen(s) * VK_FONT_W * scale;
 }
 
 inline void draw_keyboard(SDL_Renderer* renderer, int vx, int vy, int vw, int vh) {
     int kb_x = vx;
-    int kb_y = vy + vh / 2;
-    int kb_w = vw;
     int kb_h = vh / 2;
+    int kb_y = vy + vh - kb_h;
+    int kb_w = vw;
 
-    int header_h = 24;
-    int grid_y = kb_y + header_h;
-    int grid_h = kb_h - header_h;
+    int header_h = 34;
+    int pad_x = 10;
+    int pad_y = 8;
+    int gap_x = 5;
+    int gap_y = 6;
+    int grid_y = kb_y + header_h + pad_y;
+    int grid_h = kb_h - header_h - pad_y * 2;
     int num_rows = 4;
-    int row_h = grid_h / num_rows;
+    int key_h = (grid_h - gap_y * (num_rows - 1)) / num_rows;
 
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer, 16, 20, 30, 245);
-    SDL_Rect bg = {kb_x, kb_y, kb_w, kb_h};
+
+    // Matte Graphite Slate backdrop
+    SDL_Rect bg = { kb_x, kb_y, kb_w, kb_h };
+    SDL_SetRenderDrawColor(renderer, 12, 17, 25, 246);
     SDL_RenderFillRect(renderer, &bg);
 
-    SDL_SetRenderDrawColor(renderer, 26, 32, 48, 250);
-    SDL_Rect header_bg = {kb_x, kb_y, kb_w, header_h};
+    // Subtle header surface
+    SDL_Rect header_bg = { kb_x, kb_y, kb_w, header_h };
+    SDL_SetRenderDrawColor(renderer, 16, 22, 33, 252);
     SDL_RenderFillRect(renderer, &header_bg);
 
-    SDL_SetRenderDrawColor(renderer, 0, 140, 240, 220);
+    // Crisp top accent hairline & header separator
+    SDL_SetRenderDrawColor(renderer, UITheme::ACCENT_CYAN.r, UITheme::ACCENT_CYAN.g, UITheme::ACCENT_CYAN.b, 160);
     SDL_RenderDrawLine(renderer, kb_x, kb_y, kb_x + kb_w, kb_y);
+    SDL_SetRenderDrawColor(renderer, UITheme::CARD_BORDER_SUB.r, UITheme::CARD_BORDER_SUB.g, UITheme::CARD_BORDER_SUB.b, 255);
+    SDL_RenderDrawLine(renderer, kb_x, kb_y + header_h - 1, kb_x + kb_w, kb_y + header_h - 1);
 
-    SDL_SetRenderDrawColor(renderer, 50, 60, 85, 200);
-    SDL_RenderDrawLine(renderer, kb_x, grid_y - 1, kb_x + kb_w, grid_y - 1);
+    // Left: Segmented mode switcher pills (abc | ABC | #+=)
+    const char* mode_labels[3] = { "abc", "ABC", "#+=" };
+    int seg_w = 48;
+    int seg_h = 22;
+    int seg_y = kb_y + (header_h - seg_h) / 2;
+    int seg_x = kb_x + pad_x;
+    SDL_Rect track = { seg_x - 2, seg_y - 2, seg_w * 3 + 4, seg_h + 4 };
+    ui_draw_rounded_box(renderer, track, 6, SDL_Color{ 10, 14, 22, 255 });
+    ui_draw_rounded_border(renderer, track, 6, UITheme::CARD_BORDER_SUB);
 
-    SDL_Color white  = {255, 255, 255, 255};
-    SDL_Color cyan   = {100, 220, 255, 255};
-    SDL_Color gold   = {255, 200, 60, 255};
-    SDL_Color dim    = {160, 170, 190, 255};
-    SDL_Color green  = {60, 220, 120, 255};
-
-    const char* mode_badge = "[ abc ]";
-    SDL_Color badge_col = cyan;
-    if (vk_mode == VK_MODE_SYM) {
-        mode_badge = "[ #+= ]";
-        badge_col = gold;
-    } else if (vk_mode == VK_MODE_UPPER) {
-        mode_badge = "[ ABC ]";
-        badge_col = white;
+    for (int m = 0; m < 3; m++) {
+        SDL_Rect pill = { seg_x + m * seg_w, seg_y, seg_w, seg_h };
+        bool active = (vk_mode == m);
+        if (active) {
+            ui_draw_rounded_box(renderer, pill, 5, SDL_Color{ 26, 48, 76, 255 });
+            ui_draw_rounded_border(renderer, pill, 5, UITheme::ACCENT_CYAN);
+        }
+        SDL_Color tc = active ? UITheme::TEXT_PRIMARY : UITheme::TEXT_MUTED;
+        draw_string_centered(renderer, mode_labels[m], pill.x + pill.w / 2, pill.y + (pill.h - 8) / 2, 1, tc);
     }
-    vk_draw_string(renderer, mode_badge, kb_x + 10, kb_y + 4, 2, badge_col);
 
-    const char* hints = "(A)Select  (X)Shift  (B)Del  (OK)Done";
-    int hints_w = vk_string_width(hints, 1);
-    vk_draw_string(renderer, hints, kb_x + kb_w - hints_w - 10, kb_y + 8, 1, dim);
+    // Right: Clean keycap hints
+    int hint_y = kb_y + (header_h - 18) / 2;
+    int right_x = kb_x + kb_w - pad_x;
+    ui_draw_keycap_hint(renderer, "B", "Xóa", right_x - 78, hint_y);
+    ui_draw_keycap_hint(renderer, "X", "Đổi", right_x - 162, hint_y);
+    ui_draw_keycap_hint(renderer, "A", "Nhập", right_x - 252, hint_y, UITheme::ACCENT_CYAN);
 
+    // 4-Row SDF Rounded Keycap Grid
+    int usable_w = kb_w - pad_x * 2;
     for (int row = 0; row < num_rows; row++) {
         const char** keys = get_vk_row(row);
         int ncols = count_vk_row(row);
@@ -155,80 +163,74 @@ inline void draw_keyboard(SDL_Renderer* renderer, int vx, int vy, int vw, int vh
             total_weight += get_key_weight(keys[col]);
         }
 
-        int curr_x = kb_x;
-        int y = grid_y + row * row_h;
+        int total_gaps = gap_x * (ncols - 1);
+        int avail_w = usable_w - total_gaps;
+        int curr_x = kb_x + pad_x;
+        int y = grid_y + row * (key_h + gap_y);
 
         for (int col = 0; col < ncols; col++) {
             const char* label = keys[col];
             if (!label) break;
 
             float w_ratio = get_key_weight(label) / total_weight;
-            int kw = (col == ncols - 1) ? (kb_x + kb_w - curr_x) : (int)(kb_w * w_ratio);
+            int kw = (col == ncols - 1) ? (kb_x + kb_w - pad_x - curr_x) : (int)(avail_w * w_ratio + 0.5f);
             int x = curr_x;
-            curr_x += kw;
+            curr_x += kw + gap_x;
 
-            bool selected = (row == vk_row && col == vk_col);
+            bool selected   = (row == vk_row && col == vk_col);
             bool isShiftKey = (strcmp(label, "Shift") == 0);
             bool isOkKey    = (strcmp(label, "OK") == 0);
             bool isDelKey   = (strcmp(label, "<-") == 0);
             bool isSpaceKey = (strcmp(label, "Space") == 0);
             bool isSpecial  = isShiftKey || isOkKey || isDelKey || isSpaceKey;
 
+            const char* disp = isDelKey ? "DEL" : label;
+
             SDL_Color bg_c, border_c, txt_c;
-
-            if (selected) {
-                bg_c     = {0, 130, 240, 255};
-                border_c = {180, 230, 255, 255};
-                txt_c    = {255, 255, 255, 255};
-            } else if (isShiftKey && vk_mode == VK_MODE_UPPER) {
-                bg_c     = {80, 70, 200, 240};
-                border_c = {140, 130, 255, 255};
-                txt_c    = white;
-            } else if (isShiftKey && vk_mode == VK_MODE_SYM) {
-                bg_c     = {200, 140, 20, 240};
-                border_c = {255, 200, 80, 255};
-                txt_c    = white;
+            if (selected && isOkKey) {
+                bg_c     = { 24, 148, 104, 255 };
+                border_c = { 110, 231, 183, 255 };
+                txt_c    = { 255, 255, 255, 255 };
+            } else if (selected) {
+                bg_c     = { 28, 122, 192, 255 };
+                border_c = { 125, 211, 252, 255 };
+                txt_c    = { 255, 255, 255, 255 };
             } else if (isOkKey) {
-                bg_c     = {30, 130, 70, 230};
-                border_c = {60, 180, 100, 255};
-                txt_c    = green;
+                bg_c     = { 19, 64, 50, 255 };
+                border_c = { 46, 168, 124, 200 };
+                txt_c    = { 167, 243, 208, 255 };
+            } else if (isShiftKey && vk_mode != VK_MODE_LOWER) {
+                bg_c     = { 24, 42, 68, 255 };
+                border_c = (vk_mode == VK_MODE_SYM) ? UITheme::ACCENT_PURPLE : UITheme::ACCENT_CYAN;
+                txt_c    = UITheme::TEXT_PRIMARY;
             } else if (isSpecial) {
-                bg_c     = {45, 52, 72, 230};
-                border_c = {75, 85, 115, 200};
-                txt_c    = dim;
+                bg_c     = { 18, 25, 38, 255 };
+                border_c = { 38, 49, 68, 255 };
+                txt_c    = UITheme::TEXT_SECONDARY;
             } else {
-                bg_c     = {32, 38, 54, 220};
-                border_c = {58, 68, 92, 190};
-                txt_c    = white;
+                bg_c     = { 25, 33, 48, 255 };
+                border_c = { 44, 56, 76, 255 };
+                txt_c    = UITheme::TEXT_PRIMARY;
             }
 
-            SDL_Rect keybg = {x + 2, y + 2, kw - 4, row_h - 4};
-            SDL_SetRenderDrawColor(renderer, bg_c.r, bg_c.g, bg_c.b, bg_c.a);
-            SDL_RenderFillRect(renderer, &keybg);
-
-            SDL_SetRenderDrawColor(renderer, border_c.r, border_c.g, border_c.b, border_c.a);
-            SDL_RenderDrawRect(renderer, &keybg);
-
-            if (selected) {
-                SDL_Rect keyglow = {x + 3, y + 3, kw - 6, row_h - 6};
-                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 160);
-                SDL_RenderDrawRect(renderer, &keyglow);
-            }
-
-            int fscale = 2;
-            while (fscale > 1 && (int)strlen(label) * VK_FONT_W * fscale > kw - 6) {
-                fscale--;
-            }
-
-            int tw = vk_string_width(label, fscale);
-            int tx = x + (kw - tw) / 2;
-            int ty = y + (row_h - VK_FONT_H * fscale) / 2;
-
+            SDL_Rect keybg = { x, y, kw, key_h };
+            // Subtle bottom drop shadow for keycap elevation
             if (!selected) {
-                SDL_Color shadow = {10, 12, 20, 180};
-                vk_draw_string(renderer, label, tx + 1, ty + 1, fscale, shadow);
+                SDL_Rect shadow = { x, y + 2, kw, key_h };
+                ui_draw_rounded_box(renderer, shadow, 6, SDL_Color{ 6, 9, 14, 150 });
             }
-            vk_draw_string(renderer, label, tx, ty, fscale, txt_c);
+
+            ui_draw_rounded_box(renderer, keybg, 6, bg_c);
+            ui_draw_rounded_border(renderer, keybg, 6, border_c);
+
+            // Native crisp 16px TTF (scale 1) for all keys — matches menu text sharpness;
+            // draw_string centers around expected_h = 8 * scale, so y + (key_h - 8) / 2 is dead-center.
+            int fscale = 1;
+            int tw = get_string_width(renderer, disp, fscale);
+            int tx = x + (kw - tw) / 2;
+            int ty = y + (key_h - 8) / 2;
+
+            draw_string(renderer, disp, tx, ty, fscale, txt_c);
         }
     }
 }

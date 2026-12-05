@@ -20,7 +20,7 @@ int main(int argc, char* argv[]) {
     };
     config.hat_map = { 0x11, 0x12, 0x13, 0x14 };
     config.java_max_heap = "-Xmx512m"; // RG35XX H has 1GB RAM -> Allocate 512MB Max Heap
-    config.java_min_heap = "-Xms32m";
+    config.java_min_heap = "-Xms128m"; // Avoid frequent young-gen GC resizes during 3D gameplay
 
     return sdl2_core_main(argc, argv, config);
 }

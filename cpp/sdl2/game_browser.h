@@ -16,6 +16,7 @@ extern std::string c_rootPath;
 extern float anim_window_offset_y;
 extern pthread_mutex_t g_ui_mutex;
 extern std::vector<std::string> c_sessionNames;
+extern std::vector<int> c_sessionRunInBackground;
 extern std::vector<SDL_Texture*> c_sessionTextures;
 extern int c_sessionCount;
 extern int c_sessionIndex;
@@ -480,11 +481,11 @@ inline void draw_new_game_menu_ui(SDL_Renderer* renderer) {
 
         SDL_Rect card_rect = { x - 2, y - 2, icon_size + 4, icon_size + 4 };
         
-        // Active Session Badge Indicator
-        bool is_running = false;
-        for (const auto& sess_name : c_sessionNames) {
-            if (sess_name == new_game_names[i]) {
-                is_running = true;
+        // Active / Background / Paused Session LED Indicator
+        int running_sess_idx = -1;
+        for (int s = 0; s < (int)c_sessionNames.size(); s++) {
+            if (c_sessionNames[s] == new_game_names[i]) {
+                running_sess_idx = s;
                 break;
             }
         }
@@ -501,8 +502,12 @@ inline void draw_new_game_menu_ui(SDL_Renderer* renderer) {
             ui_draw_java_placeholder_icon(renderer, dest_rect, new_game_names[i]);
         }
 
-        if (is_running) {
-            ui_draw_running_badge(renderer, x, y, icon_size, icon_size);
+        if (running_sess_idx >= 0) {
+            bool is_bg = (running_sess_idx < (int)c_sessionRunInBackground.size() && c_sessionRunInBackground[running_sess_idx] != 0);
+            SessionLedStatus led = LED_STATUS_PAUSED;
+            if (running_sess_idx == c_sessionIndex) led = LED_STATUS_ACTIVE;
+            else if (is_bg) led = LED_STATUS_BACKGROUND;
+            ui_draw_session_status_led(renderer, x, y, icon_size, icon_size, led);
         }
     }
 

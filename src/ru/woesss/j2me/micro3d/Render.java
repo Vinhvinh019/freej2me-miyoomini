@@ -106,20 +106,35 @@ public class Render {
 		return InstanceHolder.instance;
 	}
 
+	private int bgTexWidth = 0;
+	private int bgTexHeight = 0;
+	private boolean glCapsInitialized = false;
+
+	private void ensureGlCapabilities() {
+		if (!glCapsInitialized) {
+			GLES.createCapabilities();
+			glCapsInitialized = true;
+		}
+	}
+
 	private void init() {
-		
-		GLES.createCapabilities();
-		
-		eglDisplay =  Utils.getDisplay();
+		eglDisplay = Utils.getDisplay();
 
 		int[] versionMain = new int[1];
 		int[] versionMin = new int[1];
 		eglInitialize(eglDisplay, versionMain, versionMin);
 
-		int EGL_OPENGL_ES2_BIT = 0x0004;
+		final int EGL_OPENGL_ES2_BIT = 0x0004;
+		final int EGL_OPENGL_ES3_BIT = 0x0040;
+		final int EGL_CONTEXT_MAJOR_VERSION = 0x3098;
+		final int EGL_CONTEXT_MINOR_VERSION = 0x30FB;
+
 		int[] num_config = new int[1];
-		int[] attribs = {
-				EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+		PointerBuffer eglConfigs = org.lwjgl.BufferUtils.createPointerBuffer(1);
+
+		// Prefer OpenGL ES 3.x config (Mali-G31 supports GLES 3.2 natively), fallback to ES 2.0
+		int[] attribsEs3 = {
+				EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
 				EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
 				EGL_RED_SIZE, 8,
 				EGL_GREEN_SIZE, 8,
@@ -129,19 +144,43 @@ public class Render {
 				EGL_STENCIL_SIZE, EGL_DONT_CARE,
 				EGL_NONE
 		};
-		PointerBuffer eglConfigs = org.lwjgl.BufferUtils.createPointerBuffer(1);
-		eglChooseConfig(eglDisplay, attribs, eglConfigs,  num_config);
+		eglChooseConfig(eglDisplay, attribsEs3, eglConfigs, num_config);
+		boolean hasEs3Config = (num_config[0] > 0);
+
+		if (!hasEs3Config) {
+			int[] attribsEs2 = {
+					EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+					EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+					EGL_RED_SIZE, 8,
+					EGL_GREEN_SIZE, 8,
+					EGL_BLUE_SIZE, 8,
+					EGL_ALPHA_SIZE, 8,
+					EGL_DEPTH_SIZE, 16,
+					EGL_STENCIL_SIZE, EGL_DONT_CARE,
+					EGL_NONE
+			};
+			eglChooseConfig(eglDisplay, attribsEs2, eglConfigs, num_config);
+		}
 		eglConfig = eglConfigs.get(0);
 
-		int EGL_CONTEXT_CLIENT_VERSION = 0x3098;
-		int[] attrib_list = {
-				EGL_CONTEXT_CLIENT_VERSION, 2,
-				EGL_NONE
-		};
-		eglContext = eglCreateContext(eglDisplay, eglConfig, EGL_NO_CONTEXT, attrib_list);
+		// Try GLES 3.2 -> GLES 3.0 -> GLES 2.0
+		if (hasEs3Config) {
+			int[] attrib32 = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 2, EGL_NONE };
+			eglContext = eglCreateContext(eglDisplay, eglConfig, EGL_NO_CONTEXT, attrib32);
+			if (eglContext == EGL_NO_CONTEXT) {
+				int[] attrib30 = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 0, EGL_NONE };
+				eglContext = eglCreateContext(eglDisplay, eglConfig, EGL_NO_CONTEXT, attrib30);
+			}
+		}
+		if (eglContext == EGL_NO_CONTEXT) {
+			int[] attrib20 = { EGL_CONTEXT_MAJOR_VERSION, 2, EGL_NONE };
+			eglContext = eglCreateContext(eglDisplay, eglConfig, EGL_NO_CONTEXT, attrib20);
+		}
+		glCapsInitialized = false;
 	}
 
 	public synchronized void bind(Graphics graphics) {
+		org.recompile.mobile.Gpu2dCommandBuffer.notify3DUsed();
 		this.targetGraphics = (PlatformGraphics)graphics;
 		// Canvas canvas = graphics.getCanvas();
 		// int width = canvas.getWidth();
@@ -167,6 +206,7 @@ public class Render {
 					EGL_NONE};
 			eglWindowSurface = eglCreatePbufferSurface(eglDisplay, eglConfig, surface_attribs);
 			eglMakeCurrent(eglDisplay, eglWindowSurface, eglWindowSurface, eglContext);
+			ensureGlCapabilities();
 
 			glViewport(0, 0, width, height);
 			Program.create();
@@ -176,6 +216,7 @@ public class Render {
 			glClear(GL_COLOR_BUFFER_BIT);
 		}
 		eglMakeCurrent(eglDisplay, eglWindowSurface, eglWindowSurface, eglContext);
+		ensureGlCapabilities();
 		Rect clip = this.clip;
 		//canvas.getClipBounds(clip);
 		Rectangle clipBounds = this.targetGraphics.getGraphics2D().getClipBounds();  
@@ -193,8 +234,6 @@ public class Render {
 		if (l == 0 && t == 0 && r == env.width && b == env.height) {
 			glDisable(GL_SCISSOR_TEST);
 		} else {
-			GLES.createCapabilities();
-			
 			glEnable(GL_SCISSOR_TEST);
 			glScissor(l, t, r - l, b - t);
 		}
@@ -224,6 +263,7 @@ public class Render {
 					EGL_NONE};
 			eglWindowSurface = eglCreatePbufferSurface(eglDisplay, eglConfig, surface_attribs);
 			eglMakeCurrent(eglDisplay, eglWindowSurface, eglWindowSurface, eglContext);
+			ensureGlCapabilities();
 
 			glViewport(0, 0, width, height);
 			Program.create();
@@ -231,6 +271,7 @@ public class Render {
 			env.height = height;
 		}
 		eglMakeCurrent(eglDisplay, eglWindowSurface, eglWindowSurface, eglContext);
+		ensureGlCapabilities();
 		Rect clip = this.clip;
 		clip.set(0, 0, width, height);
 		int l = clip.left;
@@ -283,7 +324,7 @@ public class Render {
 			return;
 		}
 		
-		GLES.createCapabilities();
+		ensureGlCapabilities();
 		if (!glIsTexture(bgTextureId.get(0))) {
 			bgTextureId.rewind();
 			glGenTextures(bgTextureId);
@@ -294,6 +335,8 @@ public class Render {
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter ? GL_LINEAR : GL_NEAREST);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			bgTexWidth = 0;
+			bgTexHeight = 0;
 		} else {
 			glActiveTexture(GL_TEXTURE1);
 			glBindTexture(GL_TEXTURE_2D, bgTextureId.get(0));
@@ -302,16 +345,23 @@ public class Render {
 		int width = mBitmapBuffer.getWidth();
 		int height = mBitmapBuffer.getHeight();
 		
-		int[] pixels=mBitmapBuffer.getRGB(0, 0, width, height, null, 0, width);
-		int[] dst=new int[width*height];
-		//IntBuffer bytedata = BufferUtils.createIntBuffer(width*height);
-		colorConvert(pixels, dst);
-		//bytedata.put(dst);
-		//bytedata.rewind();
+		// Zero-allocation direct DataBufferInt upload; shaders/simple.fsh handles BGRA->RGBA swizzle on GPU
+		int[] directPixels = null;
+		java.awt.image.DataBuffer db = mBitmapBuffer.getRaster().getDataBuffer();
+		if (db instanceof java.awt.image.DataBufferInt) {
+			directPixels = ((java.awt.image.DataBufferInt) db).getData();
+		} else {
+			directPixels = mBitmapBuffer.getRGB(0, 0, width, height, null, 0, width);
+		}
 		
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, dst);
+		if (bgTexWidth != width || bgTexHeight != height) {
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, directPixels);
+			bgTexWidth = width;
+			bgTexHeight = height;
+		} else {
+			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, directPixels);
+		}
 		
-		//GLUtils.texImage2D(GL_TEXTURE_2D, 0, targetImage, 0);
 		checkGlError("texImage2D");
 
 		final Program.Simple program = Program.simple;
@@ -1513,15 +1563,16 @@ public class Render {
 				
 				int width = mBitmapBuffer.getWidth();
 				int height = mBitmapBuffer.getHeight();
-				int[] data=new int[width*height];
-				Utils.glReadPixels(clip.left, clip.top, clip.width(), clip.height(), data, width, width*4);
-				for(int i=0;i<width*height;i++)
-				{
-					data[i]=rgbaToArgb(data[i]);
-					//data[i] |= 0xFF000000;
+				java.awt.image.DataBuffer db = mBitmapBuffer.getRaster().getDataBuffer();
+				if (db instanceof java.awt.image.DataBufferInt) {
+					// Zero-allocation direct readback + ARM64 NEON RGBA->BGRA swizzle in libmicro3d.so
+					int[] directPixels = ((java.awt.image.DataBufferInt) db).getData();
+					Utils.glReadPixelsARGB(clip.left, clip.top, clip.width(), clip.height(), directPixels, width, width * 4);
+				} else {
+					int[] data = new int[width * height];
+					Utils.glReadPixelsARGB(clip.left, clip.top, clip.width(), clip.height(), data, width, width * 4);
+					mBitmapBuffer.setRGB(0, 0, width, height, data, 0, width);
 				}
-				
-				mBitmapBuffer.setRGB(0, 0, width, height, data, 0, width);
 			}
 		} finally {
 			stack.clear();

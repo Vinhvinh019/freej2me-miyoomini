@@ -157,16 +157,19 @@ public class PlatformPlayer implements Player {
 	}
 
 	public void close() {
+		if (state == Player.CLOSED) {
+			return;
+		}
+		state = Player.CLOSED;
 		if (ownerPlatform != null) {
 			ownerPlatform.players.remove(this);
 		}
 		try {
-			player.stop();
 			player.deallocate();
 		} catch (Exception e) {
 		}
-		state = Player.CLOSED;
 		notifyListeners(PlayerListener.CLOSED, null);
+		listeners.clear();
 	}
 
 	public int getState() {
@@ -198,9 +201,11 @@ public class PlatformPlayer implements Player {
 	}
 
 	public void stop() {
+		if (state != Player.STARTED) {
+			return;
+		}
 		try {
 			player.stop();
-
 		} catch (Exception e) {
 		}
 	}
@@ -408,12 +413,15 @@ public class PlatformPlayer implements Player {
 		}
 
 		public void stop() {
-			if (currentMusicHandle <= 0) {
+			if (currentMusicHandle <= 0 || state == Player.CLOSED) {
 				return;
 			}
+			boolean wasStarted = (state == Player.STARTED);
 			manager.sdlMixerPauseMusic();
 			state = Player.PREFETCHED;
-			notifyListeners(PlayerListener.STOPPED, 0L);
+			if (wasStarted) {
+				notifyListeners(PlayerListener.STOPPED, 0L);
+			}
 		}
 
 		public void deallocate() {
@@ -541,9 +549,15 @@ public class PlatformPlayer implements Player {
 		}
 
 		public void stop() {
+			if (state == Player.CLOSED) {
+				return;
+			}
+			boolean wasStarted = (state == Player.STARTED);
 			manager.sdlMixerPauseWav();
 			state = Player.PREFETCHED;
-			notifyListeners(PlayerListener.STOPPED, 0L);
+			if (wasStarted) {
+				notifyListeners(PlayerListener.STOPPED, 0L);
+			}
 		}
 
 		public void deallocate() {

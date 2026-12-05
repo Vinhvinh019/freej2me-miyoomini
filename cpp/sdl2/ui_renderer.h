@@ -7,178 +7,171 @@
 #include <cmath>
 #include "font8x8.h"
 
-// Color Palette Constants - Modern Dark Cyber Theme
+// Color Palette Constants - Refined Modern Dark Theme (Graphite Slate + Sky Blue)
 namespace UITheme {
-    const SDL_Color BG_OVERLAY      = { 8, 12, 18, 220 };
-    const SDL_Color CARD_BG         = { 22, 28, 40, 255 };
-    const SDL_Color CARD_BG_ACTIVE  = { 32, 45, 68, 255 };
-    const SDL_Color CARD_BORDER     = { 45, 60, 85, 255 };
-    const SDL_Color CARD_BORDER_HI  = { 0, 210, 255, 255 };
-    const SDL_Color ACCENT_GOLD     = { 255, 204, 0, 255 };
-    const SDL_Color ACCENT_CYAN     = { 0, 225, 255, 255 };
-    const SDL_Color ACCENT_PURPLE   = { 170, 90, 255, 255 };
-    const SDL_Color ACCENT_GREEN    = { 50, 220, 120, 255 };
-    const SDL_Color ACCENT_RED      = { 255, 70, 70, 255 };
+    const SDL_Color BG_OVERLAY      = { 6, 9, 14, 180 };
+    const SDL_Color CARD_BG         = { 15, 20, 29, 242 };
+    const SDL_Color CARD_SURFACE    = { 22, 29, 42, 255 };
+    const SDL_Color CARD_BG_ACTIVE  = { 26, 36, 54, 255 };
+    const SDL_Color CARD_BORDER     = { 44, 56, 76, 255 };
+    const SDL_Color CARD_BORDER_SUB = { 34, 44, 62, 255 };
+    const SDL_Color CARD_BORDER_HI  = { 56, 189, 248, 255 };
+    const SDL_Color ACCENT_GOLD     = { 248, 250, 252, 255 }; // Crisp Slate-50 white
+    const SDL_Color ACCENT_CYAN     = { 56, 189, 248, 255 };  // Sky-400 primary accent
+    const SDL_Color ACCENT_PURPLE   = { 129, 140, 248, 255 }; // Indigo-400 secondary
+    const SDL_Color ACCENT_GREEN    = { 52, 211, 153, 255 };  // Emerald-400 active/ON
+    const SDL_Color ACCENT_RED      = { 248, 113, 113, 255 }; // Red-400 danger/close
     
-    const SDL_Color TEXT_PRIMARY    = { 255, 255, 255, 255 };
-    const SDL_Color TEXT_SECONDARY  = { 170, 185, 205, 255 };
-    const SDL_Color TEXT_MUTED      = { 110, 125, 145, 255 };
-    const SDL_Color ROW_HIGHLIGHT_L = { 30, 60, 100, 240 };
-    const SDL_Color ROW_HIGHLIGHT_R = { 18, 30, 52, 180 };
+    const SDL_Color TEXT_PRIMARY    = { 241, 245, 249, 255 };
+    const SDL_Color TEXT_SECONDARY  = { 156, 172, 194, 255 };
+    const SDL_Color TEXT_MUTED      = { 100, 116, 139, 255 };
+    const SDL_Color ROW_HIGHLIGHT_L = { 28, 46, 72, 255 };
+    const SDL_Color ROW_HIGHLIGHT_R = { 22, 36, 58, 255 };
 }
 
-// Draw a filled rectangle with simple simulated rounded corners
+// Smooth anti-aliased filled rounded rectangle (fast interior rects + SDF AA corners)
 inline void ui_draw_rounded_box(SDL_Renderer* renderer, const SDL_Rect& r, int radius, SDL_Color color) {
-    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
-    if (radius <= 0 || r.w <= radius * 2 || r.h <= radius * 2) {
+    if (r.w <= 0 || r.h <= 0 || color.a == 0) return;
+    int rad = std::min(radius, std::min(r.w, r.h) / 2);
+    if (rad <= 1) {
+        SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
         SDL_RenderFillRect(renderer, &r);
         return;
     }
 
-    // Main body vertical and horizontal rectangles
-    SDL_Rect rect_mid = { r.x + radius, r.y, r.w - radius * 2, r.h };
-    SDL_Rect rect_left = { r.x, r.y + radius, radius, r.h - radius * 2 };
-    SDL_Rect rect_right = { r.x + r.w - radius, r.y + radius, radius, r.h - radius * 2 };
-    SDL_RenderFillRect(renderer, &rect_mid);
-    SDL_RenderFillRect(renderer, &rect_left);
-    SDL_RenderFillRect(renderer, &rect_right);
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    // 3 non-overlapping interior rects
+    SDL_Rect rect_mid   = { r.x + rad, r.y, r.w - rad * 2, r.h };
+    SDL_Rect rect_left  = { r.x, r.y + rad, rad, r.h - rad * 2 };
+    SDL_Rect rect_right = { r.x + r.w - rad, r.y + rad, rad, r.h - rad * 2 };
+    if (rect_mid.w > 0) SDL_RenderFillRect(renderer, &rect_mid);
+    if (rect_left.h > 0) {
+        SDL_RenderFillRect(renderer, &rect_left);
+        SDL_RenderFillRect(renderer, &rect_right);
+    }
 
-    // Corner pixel approximations for fast smooth appearance
-    for (int dy = 0; dy < radius; dy++) {
-        int dx = (int)(radius - std::sqrt(radius * radius - (radius - dy) * (radius - dy)) + 0.5f);
-        if (dx < 0) dx = 0;
-        int line_w = radius - dx;
-        if (line_w > 0) {
-            // Top-Left
-            SDL_RenderDrawLine(renderer, r.x + dx, r.y + dy, r.x + radius - 1, r.y + dy);
-            // Top-Right
-            SDL_RenderDrawLine(renderer, r.x + r.w - radius, r.y + dy, r.x + r.w - 1 - dx, r.y + dy);
-            // Bottom-Left
-            SDL_RenderDrawLine(renderer, r.x + dx, r.y + r.h - 1 - dy, r.x + radius - 1, r.y + r.h - 1 - dy);
-            // Bottom-Right
-            SDL_RenderDrawLine(renderer, r.x + r.w - radius, r.y + r.h - 1 - dy, r.x + r.w - 1 - dx, r.y + r.h - 1 - dy);
+    // 4 smooth anti-aliased corners via subpixel circle SDF
+    float rf = (float)rad - 0.5f;
+    for (int dy = 0; dy < rad; ++dy) {
+        float cy = (float)(rad - 1 - dy) + 0.5f;
+        int solid_start = rad;
+        for (int dx = 0; dx < rad; ++dx) {
+            float cx = (float)(rad - 1 - dx) + 0.5f;
+            float dist = std::sqrt(cx * cx + cy * cy) - rf;
+            if (dist <= -0.5f) {
+                solid_start = dx;
+                break;
+            } else if (dist < 0.5f) {
+                float cov = 0.5f - dist;
+                Uint8 a = (Uint8)(color.a * cov + 0.5f);
+                if (a > 0) {
+                    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, a);
+                    SDL_RenderDrawPoint(renderer, r.x + dx, r.y + dy);
+                    SDL_RenderDrawPoint(renderer, r.x + r.w - 1 - dx, r.y + dy);
+                    SDL_RenderDrawPoint(renderer, r.x + dx, r.y + r.h - 1 - dy);
+                    SDL_RenderDrawPoint(renderer, r.x + r.w - 1 - dx, r.y + r.h - 1 - dy);
+                }
+            }
+        }
+        if (solid_start < rad) {
+            SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+            int span = rad - solid_start;
+            if (span == 1) {
+                SDL_RenderDrawPoint(renderer, r.x + solid_start, r.y + dy);
+                SDL_RenderDrawPoint(renderer, r.x + r.w - 1 - solid_start, r.y + dy);
+                SDL_RenderDrawPoint(renderer, r.x + solid_start, r.y + r.h - 1 - dy);
+                SDL_RenderDrawPoint(renderer, r.x + r.w - 1 - solid_start, r.y + r.h - 1 - dy);
+            } else {
+                SDL_RenderDrawLine(renderer, r.x + solid_start, r.y + dy, r.x + rad - 1, r.y + dy);
+                SDL_RenderDrawLine(renderer, r.x + r.w - rad, r.y + dy, r.x + r.w - 1 - solid_start, r.y + dy);
+                SDL_RenderDrawLine(renderer, r.x + solid_start, r.y + r.h - 1 - dy, r.x + rad - 1, r.y + r.h - 1 - dy);
+                SDL_RenderDrawLine(renderer, r.x + r.w - rad, r.y + r.h - 1 - dy, r.x + r.w - 1 - solid_start, r.y + r.h - 1 - dy);
+            }
         }
     }
 }
 
-// Draw a bordered rectangle with simulated rounded corners (continuous edges, no corner gaps)
+// Smooth anti-aliased 1px rounded border (zero jagged corners, zero corner blobs)
 inline void ui_draw_rounded_border(SDL_Renderer* renderer, const SDL_Rect& r, int radius, SDL_Color color) {
-    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
-    if (radius <= 0 || r.w <= radius * 2 || r.h <= radius * 2) {
+    if (r.w <= 0 || r.h <= 0 || color.a == 0) return;
+    int rad = std::min(radius, std::min(r.w, r.h) / 2);
+    if (rad <= 1) {
+        SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
         SDL_RenderDrawRect(renderer, &r);
         return;
     }
 
-    // Four straight outer edges
-    SDL_RenderDrawLine(renderer, r.x + radius, r.y, r.x + r.w - radius - 1, r.y);
-    SDL_RenderDrawLine(renderer, r.x + radius, r.y + r.h - 1, r.x + r.w - radius - 1, r.y + r.h - 1);
-    SDL_RenderDrawLine(renderer, r.x, r.y + radius, r.x, r.y + r.h - radius - 1);
-    SDL_RenderDrawLine(renderer, r.x + r.w - 1, r.y + radius, r.x + r.w - 1, r.y + r.h - radius - 1);
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    // Four crisp straight edges
+    if (r.w > rad * 2) {
+        SDL_RenderDrawLine(renderer, r.x + rad, r.y, r.x + r.w - rad - 1, r.y);
+        SDL_RenderDrawLine(renderer, r.x + rad, r.y + r.h - 1, r.x + r.w - rad - 1, r.y + r.h - 1);
+    }
+    if (r.h > rad * 2) {
+        SDL_RenderDrawLine(renderer, r.x, r.y + rad, r.x, r.y + r.h - rad - 1);
+        SDL_RenderDrawLine(renderer, r.x + r.w - 1, r.y + rad, r.x + r.w - 1, r.y + r.h - rad - 1);
+    }
 
-    // Corner curves continuous coverage
-    int prev_dx = radius;
-    for (int dy = 0; dy <= radius; dy++) {
-        int dx = (int)(radius - std::sqrt(std::max(0, radius * radius - (radius - dy) * (radius - dy))) + 0.5f);
-        
-        int x_start = std::min(prev_dx, dx);
-        int x_end = std::max(prev_dx, dx);
-        
-        // Top-Left
-        SDL_RenderDrawLine(renderer, r.x + x_start, r.y + dy, r.x + x_end, r.y + dy);
-        // Top-Right
-        SDL_RenderDrawLine(renderer, r.x + r.w - 1 - x_end, r.y + dy, r.x + r.w - 1 - x_start, r.y + dy);
-        // Bottom-Left
-        SDL_RenderDrawLine(renderer, r.x + x_start, r.y + r.h - 1 - dy, r.x + x_end, r.y + r.h - 1 - dy);
-        // Bottom-Right
-        SDL_RenderDrawLine(renderer, r.x + r.w - 1 - x_end, r.y + r.h - 1 - dy, r.x + r.w - 1 - x_start, r.y + r.h - 1 - dy);
-
-        prev_dx = dx;
+    // 4 smooth anti-aliased 1px corner arcs via ring SDF
+    float rf = (float)rad - 0.5f;
+    for (int dy = 0; dy < rad; ++dy) {
+        float cy = (float)(rad - 1 - dy) + 0.5f;
+        for (int dx = 0; dx < rad; ++dx) {
+            float cx = (float)(rad - 1 - dx) + 0.5f;
+            float dist = std::fabs(std::sqrt(cx * cx + cy * cy) - rf);
+            if (dist < 1.0f) {
+                float cov = 1.0f - dist;
+                Uint8 a = (Uint8)(color.a * cov + 0.5f);
+                if (a > 0) {
+                    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, a);
+                    SDL_RenderDrawPoint(renderer, r.x + dx, r.y + dy);
+                    SDL_RenderDrawPoint(renderer, r.x + r.w - 1 - dx, r.y + dy);
+                    SDL_RenderDrawPoint(renderer, r.x + dx, r.y + r.h - 1 - dy);
+                    SDL_RenderDrawPoint(renderer, r.x + r.w - 1 - dx, r.y + r.h - 1 - dy);
+                }
+            }
+        }
     }
 }
 
-// Draw horizontal gradient rectangle (standard)
+// Fast flat fill replacement for legacy per-column horizontal gradient (avoids 500+ DrawLine calls/frame)
 inline void ui_draw_gradient_h(SDL_Renderer* renderer, const SDL_Rect& r, SDL_Color c1, SDL_Color c2) {
     if (r.w <= 0 || r.h <= 0) return;
-    for (int x = 0; x < r.w; x++) {
-        float t = (float)x / (float)std::max(1, r.w - 1);
-        Uint8 cr = (Uint8)(c1.r + t * (c2.r - c1.r));
-        Uint8 cg = (Uint8)(c1.g + t * (c2.g - c1.g));
-        Uint8 cb = (Uint8)(c1.b + t * (c2.b - c1.b));
-        Uint8 ca = (Uint8)(c1.a + t * (c2.a - c1.a));
-        SDL_SetRenderDrawColor(renderer, cr, cg, cb, ca);
-        SDL_RenderDrawLine(renderer, r.x + x, r.y, r.x + x, r.y + r.h - 1);
-    }
+    SDL_Color mid = {
+        (Uint8)(((int)c1.r + (int)c2.r) / 2),
+        (Uint8)(((int)c1.g + (int)c2.g) / 2),
+        (Uint8)(((int)c1.b + (int)c2.b) / 2),
+        (Uint8)(((int)c1.a + (int)c2.a) / 2)
+    };
+    SDL_SetRenderDrawColor(renderer, mid.r, mid.g, mid.b, mid.a);
+    SDL_RenderFillRect(renderer, &r);
 }
 
-// Draw horizontal gradient rectangle WITH rounded corners (no corner leakage)
-inline void ui_draw_rounded_gradient_h(SDL_Renderer* renderer, const SDL_Rect& r, int radius, SDL_Color c1, SDL_Color c2) {
+// Fast rounded flat fill replacement for legacy per-column rounded gradient
+inline void ui_draw_rounded_gradient_h(SDL_Renderer* renderer, const SDL_Rect& r, int radius, SDL_Color c1, SDL_Color /*c2*/) {
     if (r.w <= 0 || r.h <= 0) return;
-    if (radius <= 0) {
-        ui_draw_gradient_h(renderer, r, c1, c2);
-        return;
-    }
-    for (int x = 0; x < r.w; x++) {
-        float t = (float)x / (float)std::max(1, r.w - 1);
-        Uint8 cr = (Uint8)(c1.r + t * (c2.r - c1.r));
-        Uint8 cg = (Uint8)(c1.g + t * (c2.g - c1.g));
-        Uint8 cb = (Uint8)(c1.b + t * (c2.b - c1.b));
-        Uint8 ca = (Uint8)(c1.a + t * (c2.a - c1.a));
-        SDL_SetRenderDrawColor(renderer, cr, cg, cb, ca);
-
-        int dy = 0;
-        if (x < radius) {
-            int dx = radius - 1 - x;
-            dy = (int)(radius - std::sqrt(std::max(0, radius * radius - dx * dx)) + 0.5f);
-        } else if (x >= r.w - radius) {
-            int dx = x - (r.w - radius);
-            dy = (int)(radius - std::sqrt(std::max(0, radius * radius - dx * dx)) + 0.5f);
-        }
-
-        int y_top = r.y + dy;
-        int y_bottom = r.y + r.h - 1 - dy;
-        if (y_top <= y_bottom) {
-            SDL_RenderDrawLine(renderer, r.x + x, y_top, r.x + x, y_bottom);
-        }
-    }
+    ui_draw_rounded_box(renderer, r, radius, c1);
 }
 
-// Draw vertical gradient rectangle
+// Fast flat vertical fill
 inline void ui_draw_gradient_v(SDL_Renderer* renderer, const SDL_Rect& r, SDL_Color c1, SDL_Color c2) {
-    if (r.w <= 0 || r.h <= 0) return;
-    for (int y = 0; y < r.h; y++) {
-        float t = (float)y / (float)std::max(1, r.h - 1);
-        Uint8 cr = (Uint8)(c1.r + t * (c2.r - c1.r));
-        Uint8 cg = (Uint8)(c1.g + t * (c2.g - c1.g));
-        Uint8 cb = (Uint8)(c1.b + t * (c2.b - c1.b));
-        Uint8 ca = (Uint8)(c1.a + t * (c2.a - c1.a));
-        SDL_SetRenderDrawColor(renderer, cr, cg, cb, ca);
-        SDL_RenderDrawLine(renderer, r.x, r.y + y, r.x + r.w - 1, r.y + y);
-    }
+    ui_draw_gradient_h(renderer, r, c1, c2);
 }
 
-// Draw a modern Toggle Switch widget
+// Draw a modern minimal Toggle Switch widget
 inline void ui_draw_toggle_switch(SDL_Renderer* renderer, int x, int y, bool is_on) {
-    int w = 42;
+    int w = 40;
     int h = 20;
     SDL_Rect track = { x, y, w, h };
     
     if (is_on) {
-        // Active Emerald Green Track with border
-        ui_draw_rounded_box(renderer, track, 10, SDL_Color{ 14, 165, 95, 255 });
-        ui_draw_rounded_border(renderer, track, 10, SDL_Color{ 45, 225, 140, 255 });
-        // Glowing white thumb on right
+        ui_draw_rounded_box(renderer, track, 10, SDL_Color{ 16, 185, 129, 255 });
         SDL_Rect thumb = { x + w - 18, y + 2, 16, 16 };
         ui_draw_rounded_box(renderer, thumb, 8, SDL_Color{ 255, 255, 255, 255 });
-        // Center accent core
-        SDL_Rect dot = { thumb.x + 5, thumb.y + 5, 6, 6 };
-        ui_draw_rounded_box(renderer, dot, 3, SDL_Color{ 14, 165, 95, 255 });
     } else {
-        // Inactive Slate Track
-        ui_draw_rounded_box(renderer, track, 10, SDL_Color{ 28, 34, 48, 255 });
-        ui_draw_rounded_border(renderer, track, 10, SDL_Color{ 65, 78, 102, 255 });
-        // Slate thumb on left
+        ui_draw_rounded_box(renderer, track, 10, SDL_Color{ 51, 65, 85, 255 });
         SDL_Rect thumb = { x + 2, y + 2, 16, 16 };
-        ui_draw_rounded_box(renderer, thumb, 8, SDL_Color{ 140, 155, 178, 255 });
+        ui_draw_rounded_box(renderer, thumb, 8, SDL_Color{ 203, 213, 225, 255 });
     }
 }
 
@@ -193,18 +186,18 @@ inline void ui_draw_badge(SDL_Renderer* renderer, int x, int y, const std::strin
     draw_string_centered(renderer, text, x + badge_w / 2, y + 2, 1, fg);
 }
 
-// Draw a modern keycap hint (e.g. [A], [Select]) with optional accent color
+// Draw a modern keycap hint (e.g. [A] Chọn) with cohesive slate pill styling
 inline void ui_draw_keycap_hint(SDL_Renderer* renderer, const std::string& key, const std::string& label, int x, int y, SDL_Color key_col = UITheme::ACCENT_CYAN, SDL_Color label_col = UITheme::TEXT_SECONDARY) {
-    int key_w = get_string_width(renderer, key, 1) + 10;
-    SDL_Rect key_rect = { x, y, key_w, 20 };
-    ui_draw_rounded_box(renderer, key_rect, 4, SDL_Color{ 45, 55, 75, 255 });
+    int key_w = get_string_width(renderer, key, 1) + 12;
+    SDL_Rect key_rect = { x, y, key_w, 22 };
+    ui_draw_rounded_box(renderer, key_rect, 6, SDL_Color{ 30, 41, 59, 255 });
     
-    // If key color is RED, highlight the keycap border with Red
-    SDL_Color border_col = (key_col.r == UITheme::ACCENT_RED.r && key_col.g == UITheme::ACCENT_RED.g && key_col.b == UITheme::ACCENT_RED.b) ? UITheme::ACCENT_RED : SDL_Color{ 90, 110, 140, 255 };
-    ui_draw_rounded_border(renderer, key_rect, 4, border_col);
-    draw_string_centered(renderer, key, x + key_w / 2, y + 2, 1, key_col);
+    bool is_red = (key_col.r == UITheme::ACCENT_RED.r && key_col.g == UITheme::ACCENT_RED.g && key_col.b == UITheme::ACCENT_RED.b);
+    SDL_Color border_col = is_red ? SDL_Color{ 248, 113, 113, 160 } : SDL_Color{ 62, 78, 104, 255 };
+    ui_draw_rounded_border(renderer, key_rect, 6, border_col);
+    draw_string_centered(renderer, key, x + key_w / 2, y + 3, 1, key_col);
     
-    draw_string(renderer, label, x + key_w + 6, y + 2, 1, label_col);
+    draw_string(renderer, label, x + key_w + 8, y + 3, 1, label_col);
 }
 
 // Draw modern vertical scrollbar track and thumb indicator
@@ -262,39 +255,67 @@ inline void ui_draw_java_placeholder_icon(SDL_Renderer* renderer, const SDL_Rect
     draw_string_centered(renderer, label, cx, r.y + r.h - 18, 1, UITheme::ACCENT_GOLD);
 }
 
-// Draw subtle, non-intrusive running status indicator (Mini green LED with soft play dot)
-inline void ui_draw_running_badge(SDL_Renderer* renderer, int card_x, int card_y, int card_w, int card_h) {
-    // Mini status badge in top-right corner (14x14)
-    int tag_w = 14;
-    int tag_h = 14;
-    SDL_Rect tag = { card_x + card_w - tag_w - 3, card_y + 3, tag_w, tag_h };
+// Session LED status enum for running game cards
+enum SessionLedStatus {
+    LED_STATUS_ACTIVE     = 0, // Currently active game (Sky Blue)
+    LED_STATUS_BACKGROUND = 1, // Running in background (Yellow)
+    LED_STATUS_PAUSED     = 2  // Paused game (Smoky Gray)
+};
 
-    // Dark slate background with soft green border
-    ui_draw_rounded_box(renderer, tag, 4, SDL_Color{ 10, 24, 18, 230 });
-    ui_draw_rounded_border(renderer, tag, 4, SDL_Color{ 30, 160, 90, 200 });
-
-    // Mini sharp play icon (3px wide) inside badge
-    int tx = tag.x + 5;
-    int ty = tag.y + 7;
-    SDL_SetRenderDrawColor(renderer, 50, 230, 130, 255);
-    SDL_RenderDrawLine(renderer, tx, ty - 3, tx, ty + 3);
-    SDL_RenderDrawLine(renderer, tx + 1, ty - 2, tx + 1, ty + 2);
-    SDL_RenderDrawLine(renderer, tx + 2, ty - 1, tx + 2, ty + 1);
-    SDL_RenderDrawPoint(renderer, tx + 3, ty);
+inline SDL_Color ui_get_led_color(SessionLedStatus status) {
+    if (status == LED_STATUS_ACTIVE)     return SDL_Color{ 56, 189, 248, 255 };  // Xanh dương (Sky Blue)
+    if (status == LED_STATUS_BACKGROUND) return SDL_Color{ 250, 204, 21, 255 };  // Vàng (Yellow)
+    return SDL_Color{ 148, 163, 184, 255 };                                      // Xám khói (Smoky Gray)
 }
 
-// Draw prominent, sharp focus selection frame with corner brackets for Java Grid
+// Draw clean minimal status LED dot in top-right corner of a game card (with dark halo for contrast)
+inline void ui_draw_session_status_led(SDL_Renderer* renderer, int card_x, int card_y, int card_w, int /*card_h*/, SessionLedStatus status) {
+    SDL_Color led_col = ui_get_led_color(status);
+    SDL_Rect halo = { card_x + card_w - 14, card_y + 4, 10, 10 };
+    SDL_Rect dot  = { card_x + card_w - 13, card_y + 5, 8, 8 };
+    ui_draw_rounded_box(renderer, halo, 5, SDL_Color{ 10, 14, 22, 230 });
+    ui_draw_rounded_box(renderer, dot, 4, led_col);
+}
+
+// Draw polished geometrically-centered vector "+" tile for adding a new game
+inline void ui_draw_add_game_tile(SDL_Renderer* renderer, const SDL_Rect& r, bool is_focused) {
+    SDL_Color bg = is_focused ? SDL_Color{ 22, 36, 56, 255 } : SDL_Color{ 18, 25, 38, 255 };
+    ui_draw_rounded_box(renderer, r, 6, bg);
+
+    int cx = r.x + r.w / 2;
+    int cy = r.y + r.h / 2;
+
+    // Subtle circular badge behind the vector plus
+    int circle_d = 30;
+    SDL_Rect circle = { cx - circle_d / 2, cy - circle_d / 2, circle_d, circle_d };
+    ui_draw_rounded_box(renderer, circle, circle_d / 2, is_focused ? SDL_Color{ 30, 54, 84, 255 } : SDL_Color{ 26, 36, 54, 255 });
+    ui_draw_rounded_border(renderer, circle, circle_d / 2, is_focused ? UITheme::ACCENT_CYAN : SDL_Color{ 52, 68, 94, 255 });
+
+    // Crisp 2px-thick geometrically centered vector "+"
+    SDL_Color plus_col = is_focused ? UITheme::ACCENT_CYAN : UITheme::TEXT_SECONDARY;
+    SDL_Rect h_bar = { cx - 7, cy - 1, 14, 2 };
+    SDL_Rect v_bar = { cx - 1, cy - 7, 2, 14 };
+    SDL_SetRenderDrawColor(renderer, plus_col.r, plus_col.g, plus_col.b, plus_col.a);
+    SDL_RenderFillRect(renderer, &h_bar);
+    SDL_RenderFillRect(renderer, &v_bar);
+}
+
+// Draw subtle, non-intrusive running status indicator (Mini blue LED dot)
+inline void ui_draw_running_badge(SDL_Renderer* renderer, int card_x, int card_y, int card_w, int card_h) {
+    ui_draw_session_status_led(renderer, card_x, card_y, card_w, card_h, LED_STATUS_ACTIVE);
+}
+
+// Draw prominent, sharp focus selection frame with corner brackets for Java Grid & Horizontal Switcher
 inline void ui_draw_grid_selection_frame(SDL_Renderer* renderer, int sel_x, int sel_y, int size) {
     SDL_Rect sel_rect = { sel_x - 3, sel_y - 3, size + 6, size + 6 };
 
-    // 1. Dual-line glowing frame
-    ui_draw_rounded_border(renderer, sel_rect, 4, UITheme::ACCENT_GOLD);
+    ui_draw_rounded_border(renderer, sel_rect, 6, UITheme::ACCENT_CYAN);
     SDL_Rect inner_rect = { sel_rect.x + 1, sel_rect.y + 1, sel_rect.w - 2, sel_rect.h - 2 };
-    ui_draw_rounded_border(renderer, inner_rect, 3, SDL_Color{ 255, 220, 80, 200 });
+    ui_draw_rounded_border(renderer, inner_rect, 5, SDL_Color{ 56, 189, 248, 160 });
 
-    // 2. High-contrast corner brackets (Length 10px, Thickness 2px)
-    int clen = 10;
-    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    // High-contrast crisp corner brackets
+    int clen = 9;
+    SDL_SetRenderDrawColor(renderer, 248, 250, 252, 255);
 
     // Top-Left corner
     SDL_RenderDrawLine(renderer, sel_rect.x - 1, sel_rect.y - 1, sel_rect.x + clen, sel_rect.y - 1);
@@ -313,29 +334,27 @@ inline void ui_draw_grid_selection_frame(SDL_Renderer* renderer, int sel_x, int 
     SDL_RenderDrawLine(renderer, sel_rect.x + sel_rect.w, sel_rect.y + sel_rect.h - clen, sel_rect.x + sel_rect.w, sel_rect.y + sel_rect.h);
 }
 
-// Draw window overlay container with frame, title and accent line
+// Draw window overlay container with translucent glass backdrop, single hairline border, and clean header
 inline void ui_draw_window_frame(SDL_Renderer* renderer, const SDL_Rect& box, const std::string& title, const std::string& badge_text = "") {
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer, 6, 10, 16, 225);
+    SDL_SetRenderDrawColor(renderer, UITheme::BG_OVERLAY.r, UITheme::BG_OVERLAY.g, UITheme::BG_OVERLAY.b, UITheme::BG_OVERLAY.a);
     SDL_RenderFillRect(renderer, NULL);
 
     ui_draw_rounded_box(renderer, box, 12, UITheme::CARD_BG);
     ui_draw_rounded_border(renderer, box, 12, UITheme::CARD_BORDER);
-    SDL_Rect inner_frame = { box.x + 2, box.y + 2, box.w - 4, box.h - 4 };
-    ui_draw_rounded_border(renderer, inner_frame, 11, SDL_Color{ 30, 40, 60, 255 });
 
     if (!title.empty()) {
-        if (badge_text.empty()) {
-            draw_string_centered(renderer, title, box.x + box.w / 2, box.y + 12, 1, UITheme::ACCENT_GOLD);
-        } else {
-            draw_string(renderer, title, box.x + 20, box.y + 12, 1, UITheme::ACCENT_GOLD);
+        draw_string(renderer, title, box.x + 20, box.y + 13, 1, UITheme::TEXT_PRIMARY);
+        if (!badge_text.empty()) {
             int badge_w = get_string_width(renderer, badge_text, 1) + 16;
-            ui_draw_badge(renderer, box.x + box.w - badge_w - 20, box.y + 10, badge_text, SDL_Color{ 30, 45, 70, 255 }, UITheme::ACCENT_CYAN);
+            ui_draw_badge(renderer, box.x + box.w - badge_w - 18, box.y + 9, badge_text, SDL_Color{ 30, 41, 59, 255 }, UITheme::ACCENT_CYAN);
         }
     }
 
-    SDL_Rect header_line = { box.x + 14, box.y + 36, box.w - 28, 2 };
-    ui_draw_gradient_h(renderer, header_line, UITheme::ACCENT_CYAN, UITheme::ACCENT_PURPLE);
+    // Subtle 1px header divider + subtle footer divider
+    SDL_SetRenderDrawColor(renderer, 38, 48, 66, 255);
+    SDL_RenderDrawLine(renderer, box.x + 16, box.y + 38, box.x + box.w - 16, box.y + 38);
+    SDL_RenderDrawLine(renderer, box.x + 16, box.y + box.h - 44, box.x + box.w - 16, box.y + box.h - 44);
 }
 
 // Helper for frame-rate independent smooth animation lerp
@@ -345,49 +364,38 @@ inline float ui_lerp(float current, float target, float speed, float dt) {
     return current + (target - current) * factor;
 }
 
-// Draw animated selection highlight bar
+// Draw animated selection highlight bar (minimal flat pill + left sky-blue accent bar)
 inline void ui_draw_selection_bar(SDL_Renderer* renderer, int x, int y, int w, int h) {
     SDL_Rect row_rect = { x, y, w, h };
-    ui_draw_rounded_gradient_h(renderer, row_rect, 8, UITheme::ROW_HIGHLIGHT_L, UITheme::ROW_HIGHLIGHT_R);
-    ui_draw_rounded_border(renderer, row_rect, 8, UITheme::ACCENT_CYAN);
-    SDL_Rect pill = { row_rect.x + 4, row_rect.y + 4, 4, row_rect.h - 8 };
-    ui_draw_rounded_box(renderer, pill, 2, UITheme::ACCENT_GOLD);
+    ui_draw_rounded_box(renderer, row_rect, 8, UITheme::ROW_HIGHLIGHT_L);
+    ui_draw_rounded_border(renderer, row_rect, 8, SDL_Color{ 56, 189, 248, 170 });
+    SDL_Rect pill = { row_rect.x + 3, row_rect.y + 6, 3, row_rect.h - 12 };
+    ui_draw_rounded_box(renderer, pill, 1, UITheme::ACCENT_CYAN);
 }
 
-// Draw a single menu row with left-aligned option value and optional active subtitle
-inline void ui_draw_menu_row(SDL_Renderer* renderer, int x, int y, int w, int h, const std::string& label, const std::string& val_or_desc, int opt_x, bool is_sel, bool is_toggle = false, bool toggle_state = false, bool is_arrow = false, bool draw_bg = true) {
+// Draw a single menu row: left-aligned label, right-aligned value / toggle / chevron (zero overlap)
+inline void ui_draw_menu_row(SDL_Renderer* renderer, int x, int y, int w, int h, const std::string& label, const std::string& val_or_desc, int /*opt_x*/, bool is_sel, bool is_toggle = false, bool toggle_state = false, bool is_arrow = false, bool draw_bg = true) {
     SDL_Rect row_rect = { x, y, w, h };
 
-    if (is_sel) {
-        if (draw_bg) {
-            ui_draw_rounded_gradient_h(renderer, row_rect, 8, UITheme::ROW_HIGHLIGHT_L, UITheme::ROW_HIGHLIGHT_R);
-            ui_draw_rounded_border(renderer, row_rect, 8, UITheme::ACCENT_CYAN);
-            SDL_Rect pill = { row_rect.x + 4, row_rect.y + 4, 4, row_rect.h - 8 };
-            ui_draw_rounded_box(renderer, pill, 2, UITheme::ACCENT_GOLD);
-        }
+    if (is_sel && draw_bg) {
+        ui_draw_selection_bar(renderer, x, y, w, h);
+    }
 
-        draw_string(renderer, label, x + 20, y + (h - 16) / 2, 1, UITheme::ACCENT_GOLD);
+    int text_y = y + (h - 16) / 2;
+    SDL_Color label_col = is_sel ? UITheme::TEXT_PRIMARY : UITheme::TEXT_SECONDARY;
+    draw_string(renderer, label, x + 18, text_y, 1, label_col);
 
-        if (is_toggle) {
-            ui_draw_toggle_switch(renderer, opt_x, y + (h - 20) / 2, toggle_state);
-        } else if (is_arrow) {
-            draw_string(renderer, "❯", opt_x, y + (h - 16) / 2, 1, UITheme::ACCENT_CYAN);
-            if (!val_or_desc.empty()) {
-                draw_string(renderer, val_or_desc, opt_x , y + (h - 16) / 2, 1, UITheme::ACCENT_CYAN);
-            }
-        } else {
-            draw_string(renderer, "< " + val_or_desc + " >", opt_x, y + (h - 16) / 2, 1, UITheme::ACCENT_CYAN);
+    int right_edge = x + w - 16;
+    if (is_toggle) {
+        ui_draw_toggle_switch(renderer, right_edge - 40, y + (h - 20) / 2, toggle_state);
+    } else if (is_arrow) {
+        draw_string_right(renderer, ">", right_edge, text_y, 1, is_sel ? UITheme::ACCENT_CYAN : UITheme::TEXT_MUTED);
+        if (!val_or_desc.empty()) {
+            draw_string_right(renderer, val_or_desc, right_edge - 18, text_y, 1, is_sel ? UITheme::TEXT_SECONDARY : UITheme::TEXT_MUTED);
         }
-    } else {
-        draw_string(renderer, label, x + 20, y + (h - 16) / 2, 1, UITheme::TEXT_PRIMARY);
-
-        if (is_toggle) {
-            ui_draw_toggle_switch(renderer, opt_x, y + (h - 20) / 2, toggle_state);
-        } else if (is_arrow) {
-            draw_string(renderer, "❯", opt_x, y + (h - 16) / 2, 1, UITheme::TEXT_MUTED);
-        } else {
-            draw_string(renderer, val_or_desc, opt_x, y + (h - 16) / 2, 1, UITheme::TEXT_SECONDARY);
-        }
+    } else if (!val_or_desc.empty()) {
+        std::string disp = is_sel ? ("< " + val_or_desc + " >") : val_or_desc;
+        draw_string_right(renderer, disp, right_edge, text_y, 1, is_sel ? UITheme::ACCENT_CYAN : UITheme::TEXT_PRIMARY);
     }
 }
 

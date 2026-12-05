@@ -38,12 +38,15 @@ public class PlatformImage extends javax.microedition.lcdui.Image {
 	protected PlatformGraphics gc;
 
 	public boolean isNull = false;
+	public int gpuTexId = 0;
+	public volatile boolean gpuTexDirty = true;
 
 	public BufferedImage getCanvas() {
 		return canvas;
 	}
 
 	public PlatformGraphics getGraphics() {
+		gpuTexDirty = true;
 		return gc;
 	}
 

@@ -490,6 +490,37 @@ _fastConvertBGRAToRGBA_tail_loop
 		BX		lr
 
 }
+#elif defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
+static void fastConvertBGRAToRGBA(const M3Gubyte *src, M3Gsizei srcStride,
+                                  M3Gsizei width, M3Gsizei height,
+                                  M3Gubyte *dst)
+{
+    M3Gsizei y;
+    for (y = 0; y < height; ++y) {
+        const M3Gubyte *s = src + y * srcStride;
+        M3Gubyte *d = dst + y * width * 4;
+        M3Gsizei x = 0;
+        for (; x + 16 <= width; x += 16) {
+            uint8x16x4_t px = vld4q_u8(s + x * 4);
+            uint8x16_t tmp = px.val[0];
+            px.val[0] = px.val[2];
+            px.val[2] = tmp;
+            vst4q_u8(d + x * 4, px);
+        }
+        for (; x < width; ++x) {
+            M3Gsizei off = x * 4;
+            M3Gubyte c0 = s[off + 0];
+            M3Gubyte c1 = s[off + 1];
+            M3Gubyte c2 = s[off + 2];
+            M3Gubyte c3 = s[off + 3];
+            d[off + 0] = c2;
+            d[off + 1] = c1;
+            d[off + 2] = c0;
+            d[off + 3] = c3;
+        }
+    }
+}
 #else /* #if defined (M3G_HW_ARMV6) */
 static void fastConvertBGRAToRGBA(const M3Gubyte *src, M3Gsizei srcStride,
                                   M3Gsizei width, M3Gsizei height,

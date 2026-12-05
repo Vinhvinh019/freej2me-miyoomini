@@ -2,7 +2,6 @@ precision mediump float;
 uniform sampler2D uTextureUnit;
 uniform sampler2D uSphereUnit;
 uniform vec2 uTexSize;
-uniform vec3 uColorKey;
 uniform vec2 uSphereSize;
 uniform vec3 uLightDir;
 uniform float uDirIntensity;
@@ -15,16 +14,14 @@ varying float vIsTransparency;
 varying float vIsReflect;
 varying float vAmbIntensity;
 
-const vec3 COLORKEY_ERROR = vec3(0.5 / 255.0);
-
 void main() {
 #ifdef FILTER
     vec4 color = texture2D(uTextureUnit, vTexture / uTexSize);
 #else
     vec4 color = texture2D(uTextureUnit, (floor(vTexture) + 0.5) / uTexSize);
 #endif
-    if (vIsTransparency > 0.5 && all(lessThan(abs(color.rgb - uColorKey), COLORKEY_ERROR)))
-            discard;
+    if (vIsTransparency > 0.5 && color.a < 0.5)
+        discard;
     if (vAmbIntensity < -0.5) {
         gl_FragColor = vec4(color.rgb, 1.0);
         return;

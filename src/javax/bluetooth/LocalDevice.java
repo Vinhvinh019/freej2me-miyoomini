@@ -59,7 +59,7 @@ public class LocalDevice
 		return false;
 	}
 
-	public String getProperty(String property)
+	public static String getProperty(String property)
 	{
 		return null;
 	}

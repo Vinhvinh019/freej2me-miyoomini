@@ -95,6 +95,8 @@ public class Utils {
 
 	static public native void glReadPixels(int x, int y, int width, int height, /* Bitmap */ int[] bitmapBuffer,
 									int bwidth, int bstride);
+	static public native void glReadPixelsARGB(int x, int y, int width, int height, int[] argbBuffer,
+									int bwidth, int bstride);
 	static public native long getDisplay();
 
 	static {

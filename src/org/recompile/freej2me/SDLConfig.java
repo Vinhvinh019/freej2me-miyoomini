@@ -141,7 +141,7 @@ public class SDLConfig
 
 	public static boolean isGlobalKey(String key)
 	{
-		return key.equals("showFpsPosition") || key.equals("scaleQuality") || key.equals("runInBackground")
+		return key.equals("showFpsPosition") || key.equals("scaleQuality")
 				|| key.startsWith("rotation_") || key.startsWith("scaleQuality_");
 	}
 

@@ -11,6 +11,9 @@ Modularized and Refactored
 #include "zip_utils.h"
 #include "crash_logger.h"
 #include "ipc_protocol.h"
+#include "gles_renderer.h"
+#include "gles2d_batch.h"
+#include "shm_framebuffer.h"
 #include "virtual_keyboard.h"
 #include "cheat_engine.h"
 #include "game_browser.h"
@@ -77,6 +80,20 @@ SDL_Renderer *mRenderer = nullptr;
 SDL_Texture *mTexture = nullptr;
 SDL_Window *mWindow = nullptr;
 SDL_Joystick *g_joystick = nullptr;
+
+// OpenGL ES 3.2 hardware renderer, 2D GPU Batcher, & POSIX Shared Memory framebuffers
+GlesRenderer g_gles;
+Gles2dBatchRenderer g_gles2d;
+ShmFramebuffer g_shm;
+ShmFramebuffer g_cmd_shm;
+bool g_use_gles = false;
+int g_last_gles_scale_quality = -1;
+bool g_last_frame_is_shm = false;
+bool g_last_frame_is_cmd2d = false;
+int g_last_shm_slot = 0;
+int g_raw_frame_w = 0;
+int g_raw_frame_h = 0;
+int g_gpu_rotation = 0;
 
 // Crosshair / Pointer state
 float cursor_x = 0.0f;
@@ -206,6 +223,18 @@ void draw_fps_crosshair(SDL_Renderer* renderer, const SDL_Rect* dest)
 }
 
 static uint32_t last_crosshair_tick = 0;
+static bool rjoy_key_up = false;
+static bool rjoy_key_down = false;
+static bool rjoy_key_left = false;
+static bool rjoy_key_right = false;
+
+static void release_rjoy_keys()
+{
+	if (rjoy_key_up)    { rjoy_key_up = false;    sendKey(SDLK_i, false); }
+	if (rjoy_key_down)  { rjoy_key_down = false;  sendKey(SDLK_k, false); }
+	if (rjoy_key_left)  { rjoy_key_left = false;  sendKey(SDLK_j, false); }
+	if (rjoy_key_right) { rjoy_key_right = false; sendKey(SDLK_l, false); }
+}
 
 void update_crosshair()
 {
@@ -214,6 +243,14 @@ void update_crosshair()
 	if (dt > 0.1f) dt = 0.1f;
 	last_crosshair_tick = now;
 
+	if (!use_mouse) {
+		if (crosshair_visible && !touch_pressed && (now - last_crosshair_activity_time > 5000)) {
+			crosshair_visible = false;
+		}
+		return;
+	}
+
+	crosshair_visible = true;
 	float deadzone = 4000.0f;
 	float rx = 0.0f;
 	float ry = 0.0f;
@@ -230,7 +267,6 @@ void update_crosshair()
 	}
 
 	if (rx != 0.0f || ry != 0.0f) {
-		crosshair_visible = true;
 		last_crosshair_activity_time = now;
 
 		float base_speed = (float)std::max(source_width, source_height) * 1.5f;
@@ -246,10 +282,6 @@ void update_crosshair()
 
 		if (touch_pressed) {
 			sendTouchEvent((int)cursor_x, (int)cursor_y, true);
-		}
-	} else {
-		if (crosshair_visible && !touch_pressed && (now - last_crosshair_activity_time > 5000)) {
-			crosshair_visible = false;
 		}
 	}
 }
@@ -331,37 +363,61 @@ void check_screenshot_trigger(SDL_Renderer* renderer) {
 		remove("/tmp/freej2me_cmd_trigger");
 
 		if (menu_active) {
-			SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-			SDL_RenderClear(renderer);
-			if (new_game_menu_active) {
-				draw_new_game_menu_ui(renderer);
+			if (g_use_gles) {
+				g_gles.clearUiOverlay(0, 0, 0, 255);
+				if (new_game_menu_active) {
+					draw_new_game_menu_ui(renderer);
+				} else {
+					draw_menu_ui(renderer);
+				}
+				g_gles.present(false, nullptr, 0, true);
 			} else {
-				draw_menu_ui(renderer);
+				SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+				SDL_RenderClear(renderer);
+				if (new_game_menu_active) {
+					draw_new_game_menu_ui(renderer);
+				} else {
+					draw_menu_ui(renderer);
+				}
+				SDL_RenderPresent(renderer);
 			}
-			SDL_RenderPresent(renderer);
 		}
 	}
 
 	if (access("/tmp/freej2me_screenshot_trigger", F_OK) == 0) {
 		if (menu_active) {
-			SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-			SDL_RenderClear(renderer);
-			if (new_game_menu_active) {
-				draw_new_game_menu_ui(renderer);
+			if (g_use_gles) {
+				g_gles.clearUiOverlay(0, 0, 0, 255);
+				if (new_game_menu_active) {
+					draw_new_game_menu_ui(renderer);
+				} else {
+					draw_menu_ui(renderer);
+				}
+				g_gles.present(false, nullptr, 0, true);
 			} else {
-				draw_menu_ui(renderer);
+				SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+				SDL_RenderClear(renderer);
+				if (new_game_menu_active) {
+					draw_new_game_menu_ui(renderer);
+				} else {
+					draw_menu_ui(renderer);
+				}
+				SDL_RenderPresent(renderer);
 			}
-			SDL_RenderPresent(renderer);
 		}
 
 		int w = display_width > 0 ? display_width : 640;
 		int h = display_height > 0 ? display_height : 480;
-		SDL_Surface* sshot = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+		SDL_Surface* sshot = g_use_gles
+			? g_gles.captureScreenshot()
+			: SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
 		if (sshot) {
-			SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888, sshot->pixels, sshot->pitch);
+			if (!g_use_gles) {
+				SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888, sshot->pixels, sshot->pitch);
+			}
 			SDL_SaveBMP(sshot, "/tmp/freej2me_screenshot.bmp");
 			SDL_FreeSurface(sshot);
-			printf("[SCREENSHOT] Saved /tmp/freej2me_screenshot.bmp (%dx%d, menu_active=%d)\n", w, h, menu_active ? 1 : 0);
+			printf("[SCREENSHOT] Saved /tmp/freej2me_screenshot.bmp (%dx%d, menu_active=%d, gles=%d)\n", w, h, menu_active ? 1 : 0, g_use_gles ? 1 : 0);
 			fflush(stdout);
 		}
 		remove("/tmp/freej2me_screenshot_trigger");
@@ -378,14 +434,48 @@ void drawFrame(unsigned char *frame, SDL_Texture *mTexture, size_t pitch, SDL_Re
 		anim_vk_shift_y = target_shift;
 	}
 
-	SDL_SetRenderDrawColor(mRenderer, 0, 0, 0, 255);
-	SDL_RenderClear(mRenderer);
-	SDL_UpdateTexture(mTexture, NULL, frame, pitch);
-
 	SDL_Rect actual_dest = dest ? *dest : SDL_Rect{0, 0, display_width, display_height};
 	actual_dest.y -= (int)anim_vk_shift_y;
 
-	SDL_RenderCopy(mRenderer, mTexture, NULL, &actual_dest);
+	if (g_use_gles) {
+		if (c_scaleQuality != g_last_gles_scale_quality) {
+			g_gles.setScaleQuality(c_scaleQuality);
+			g_last_gles_scale_quality = c_scaleQuality;
+		}
+
+		if (g_last_frame_is_cmd2d) {
+			// External FBO texture already rendered by g_gles2d.executeCommandBuffer()
+		} else if (g_last_frame_is_shm && g_shm.valid() && g_raw_frame_w > 0 && g_raw_frame_h > 0) {
+			const uint8_t* shm_ptr = g_shm.slot_ptr(g_last_shm_slot);
+			if (shm_ptr) {
+				g_gles.uploadGameFrame(shm_ptr, g_raw_frame_w, g_raw_frame_h, FramePixelFormat::ARGB8888_LE);
+			}
+		} else if (frame != nullptr && source_width > 0 && source_height > 0) {
+			g_gles.uploadGameFrame(frame, source_width, source_height, FramePixelFormat::RGB565);
+		}
+
+		bool has_overlay = (vk_active || anim_vk_shift_y > 0.5f || crosshair_visible);
+		if (has_overlay) {
+			g_gles.clearUiOverlay(0, 0, 0, 0);
+			if (vk_active || anim_vk_shift_y > 0.5f) {
+				int vw = display_width > 0 ? display_width : 640;
+				int vh = display_height > 0 ? display_height : 480;
+				draw_keyboard(mRenderer, 0, 0, vw, vh);
+			}
+			draw_fps_crosshair(mRenderer, &actual_dest);
+		}
+
+		g_gles.present(true, &actual_dest, g_last_frame_is_shm ? g_gpu_rotation : 0, has_overlay);
+		check_screenshot_trigger(mRenderer);
+		return;
+	}
+
+	SDL_SetRenderDrawColor(mRenderer, 0, 0, 0, 255);
+	SDL_RenderClear(mRenderer);
+	if (frame != nullptr && mTexture != nullptr) {
+		SDL_UpdateTexture(mTexture, NULL, frame, pitch);
+		SDL_RenderCopy(mRenderer, mTexture, NULL, &actual_dest);
+	}
 
 	if (vk_active || anim_vk_shift_y > 0.5f) {
 		int vx = 0;
@@ -430,18 +520,29 @@ void show_loading_screen(SDL_Renderer* renderer)
 		SDL_Texture* loading_tex = SDL_CreateTextureFromSurface(renderer, bmp);
 		SDL_FreeSurface(bmp);
 		if (loading_tex) {
-			SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-			SDL_RenderClear(renderer);
-			SDL_RenderCopy(renderer, loading_tex, NULL, NULL);
-			SDL_RenderPresent(renderer);
+			if (g_use_gles) {
+				g_gles.clearUiOverlay(0, 0, 0, 255);
+				SDL_RenderCopy(renderer, loading_tex, NULL, NULL);
+				g_gles.present(false, nullptr, 0, true);
+			} else {
+				SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+				SDL_RenderClear(renderer);
+				SDL_RenderCopy(renderer, loading_tex, NULL, NULL);
+				SDL_RenderPresent(renderer);
+			}
 			SDL_DestroyTexture(loading_tex);
 			return;
 		}
 	}
 
-	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-	SDL_RenderClear(renderer);
-	SDL_RenderPresent(renderer);
+	if (g_use_gles) {
+		g_gles.clearUiOverlay(0, 0, 0, 255);
+		g_gles.present(false, nullptr, 0, true);
+	} else {
+		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+		SDL_RenderClear(renderer);
+		SDL_RenderPresent(renderer);
+	}
 }
 
 void init(int scale_quality = 0)
@@ -486,40 +587,67 @@ void init(int scale_quality = 0)
 	display_height = g_config.screen_height;
 	rotate = g_config.default_rotation;
 
-	mWindow = SDL_CreateWindow("FreeJ2ME", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, display_width, display_height, SDL_WINDOW_SHOWN);
-	if (mWindow == NULL)
-	{
-		std::string err = std::string("Could not create window: ") + SDL_GetError();
-		std::cout << err << std::endl;
-		log_sdl_crash("SDL_CreateWindow Failed", err.c_str());
-		exit(0);
-	}
-	
-	mRenderer = SDL_CreateRenderer(mWindow, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-	if (mRenderer == NULL)
-	{
-		std::string err = std::string("Could not create renderer: ") + SDL_GetError();
-		std::cout << err << std::endl;
-		log_sdl_crash("SDL_CreateRenderer Failed", err.c_str());
-		exit(0);
+	const char* no_gles_env = getenv("FREEJ2ME_NO_GLES");
+	bool try_gles = !(no_gles_env && strcmp(no_gles_env, "1") == 0);
+
+	if (try_gles) {
+		mWindow = SDL_CreateWindow("FreeJ2ME", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, display_width, display_height, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
+		if (mWindow != NULL && g_gles.init(mWindow, display_width, display_height)) {
+			g_use_gles = true;
+			mRenderer = g_gles.uiRenderer();
+			g_gles.setScaleQuality(scale_quality);
+			g_last_gles_scale_quality = scale_quality;
+		} else {
+			if (mWindow != NULL) {
+				SDL_DestroyWindow(mWindow);
+				mWindow = NULL;
+			}
+			g_use_gles = false;
+			printf("[GLES] Falling back to legacy SDL_Renderer.\n");
+			fflush(stdout);
+		}
 	}
 
-	if (scale_quality == 1) {
-		SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
-	} else {
-		SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+	if (!g_use_gles) {
+		mWindow = SDL_CreateWindow("FreeJ2ME", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, display_width, display_height, SDL_WINDOW_SHOWN);
+		if (mWindow == NULL)
+		{
+			std::string err = std::string("Could not create window: ") + SDL_GetError();
+			std::cout << err << std::endl;
+			log_sdl_crash("SDL_CreateWindow Failed", err.c_str());
+			exit(0);
+		}
+		
+		mRenderer = SDL_CreateRenderer(mWindow, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+		if (mRenderer == NULL)
+		{
+			std::string err = std::string("Could not create renderer: ") + SDL_GetError();
+			std::cout << err << std::endl;
+			log_sdl_crash("SDL_CreateRenderer Failed", err.c_str());
+			exit(0);
+		}
+
+		if (scale_quality == 1) {
+			SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+		} else {
+			SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+		}
+		SDL_RenderSetLogicalSize(mRenderer, display_width, display_height);
 	}
-	SDL_RenderSetLogicalSize(mRenderer, display_width, display_height);
 	
 	show_loading_screen(mRenderer);
 }
+
+extern void hw_boost_tick(bool in_menu);
 
 void startStreaming()
 {
 	size_t pitch = source_width * sizeof(char) * BYTES;
 	SDL_Rect dest = getDestinationRect(source_width, source_height);
-	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
-	mTexture = SDL_CreateTexture(mRenderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, source_width, source_height);
+	if (!g_use_gles) {
+		SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
+		mTexture = SDL_CreateTexture(mRenderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, source_width, source_height);
+	}
 	
 	size_t num_chars = source_width * source_height * BYTES;
 	unsigned char* frame = new unsigned char[num_chars];
@@ -528,6 +656,7 @@ void startStreaming()
 	
 	while (capturing)
 	{
+		hw_boost_tick(menu_active);
 		vk_poll_state();
 
 		if (hotkey_pressed && !hotkey_triggered_menu) {
@@ -547,22 +676,34 @@ void startStreaming()
 			if (dt > 0.05f) dt = 0.05f;
 			last_anim_ticks = current_ticks;
 
+			float prev_win_y = anim_window_offset_y;
+			float prev_sw_x = anim_switcher_x;
+			float prev_menu_y = anim_menu_y;
+			float prev_menu_a = anim_menu_alpha;
+			float prev_set_s = anim_settings_scroll;
+			float prev_rms_y = anim_rms_y;
+			float prev_rms_s = anim_rms_list_scroll;
+			float prev_cheat_s = anim_cheat_scroll;
+			float prev_grid_c = anim_grid_col;
+			float prev_grid_r = anim_grid_row;
+			float prev_grid_s = anim_grid_scroll;
+
 			anim_window_offset_y = ui_lerp(anim_window_offset_y, 0.0f, 22.0f, dt);
 			anim_switcher_x = ui_lerp(anim_switcher_x, (float)c_switcherIndex, 20.0f, dt);
 
 			anim_main_menu_scroll = 0.0f;
-			float target_menu_y = (c_menuSelectedIndex >= 1) ? (168.0f + (c_menuSelectedIndex - 1) * 38.0f) : 168.0f;
+			float target_menu_y = (c_menuSelectedIndex >= 1) ? (178.0f + (c_menuSelectedIndex - 1) * 38.0f) : 178.0f;
 			float target_menu_alpha = (c_menuSelectedIndex >= 1) ? 1.0f : 0.0f;
-			anim_menu_y = ui_lerp(anim_menu_y, target_menu_y, 25.0f, dt);
-			anim_menu_alpha = ui_lerp(anim_menu_alpha, target_menu_alpha, 25.0f, dt);
+			anim_menu_y = ui_lerp(anim_menu_y, target_menu_y, 28.0f, dt);
+			anim_menu_alpha = ui_lerp(anim_menu_alpha, target_menu_alpha, 28.0f, dt);
 
 			float item_center = get_settings_raw_y(c_submenuSettingsIndex) + 17.0f;
 			float target_settings_scroll = item_center - 180.0f;
 			if (target_settings_scroll < 0.0f) target_settings_scroll = 0.0f;
-			if (target_settings_scroll > 20.0f) target_settings_scroll = 20.0f;
+			if (target_settings_scroll > 140.0f) target_settings_scroll = 140.0f;
 			anim_settings_scroll = ui_lerp(anim_settings_scroll, target_settings_scroll, 18.0f, dt);
 
-			float target_rms_y = 100.0f + c_submenuRmsIndex * 64.0f;
+			float target_rms_y = 74.0f + c_submenuRmsIndex * 56.0f;
 			anim_rms_y = ui_lerp(anim_rms_y, target_rms_y, 25.0f, dt);
 
 			float target_rms_scroll = (selected_rms_file_idx >= 6) ? (float)(selected_rms_file_idx - 5) : 0.0f;
@@ -579,25 +720,73 @@ void startStreaming()
 			anim_grid_row = ui_lerp(anim_grid_row, (float)sel_row, 25.0f, dt);
 			anim_grid_scroll = ui_lerp(anim_grid_scroll, target_scroll, 18.0f, dt);
 
-			pthread_mutex_lock(&g_ui_mutex);
-			SDL_SetRenderDrawColor(mRenderer, 0, 0, 0, 255);
-			SDL_RenderClear(mRenderer);
-			if (new_game_menu_active) {
-				draw_new_game_menu_ui(mRenderer);
+			static Uint32 last_drawn_input_time = 0;
+			static int last_drawn_level = -1;
+			static int last_drawn_confirm = -1;
+			bool anim_moving = (prev_win_y != anim_window_offset_y || prev_sw_x != anim_switcher_x ||
+			                    prev_menu_y != anim_menu_y || prev_menu_a != anim_menu_alpha ||
+			                    prev_set_s != anim_settings_scroll || prev_rms_y != anim_rms_y ||
+			                    prev_rms_s != anim_rms_list_scroll || prev_cheat_s != anim_cheat_scroll ||
+			                    prev_grid_c != anim_grid_col || prev_grid_r != anim_grid_row ||
+			                    prev_grid_s != anim_grid_scroll);
+			bool shader_changed = (c_scaleQuality != g_last_gles_scale_quality);
+			bool need_redraw = (!menu_was_active || anim_moving || shader_changed || new_game_menu_active ||
+			                    last_drawn_input_time != last_menu_input_time ||
+			                    last_drawn_level != (int)c_menuLevel ||
+			                    last_drawn_confirm != (int)confirm_dialog_type);
+
+			if (need_redraw) {
+				Uint32 frame_start = SDL_GetTicks();
+				last_drawn_input_time = last_menu_input_time;
+				last_drawn_level = (int)c_menuLevel;
+				last_drawn_confirm = (int)confirm_dialog_type;
+
+				pthread_mutex_lock(&g_ui_mutex);
+				if (g_use_gles) {
+					if (shader_changed) {
+						g_gles.setScaleQuality(c_scaleQuality);
+						g_last_gles_scale_quality = c_scaleQuality;
+					}
+					// Translucent glass backdrop over live paused game frame
+					g_gles.clearUiOverlay(0, 0, 0, 0);
+					if (new_game_menu_active) {
+						draw_new_game_menu_ui(mRenderer);
+					} else {
+						draw_menu_ui(mRenderer);
+					}
+					g_gles.present(true, &dest, g_last_frame_is_shm ? g_gpu_rotation : 0, true);
+				} else {
+					SDL_SetRenderDrawColor(mRenderer, 0, 0, 0, 255);
+					SDL_RenderClear(mRenderer);
+					if (new_game_menu_active) {
+						draw_new_game_menu_ui(mRenderer);
+					} else {
+						draw_menu_ui(mRenderer);
+					}
+					SDL_RenderPresent(mRenderer);
+				}
+				check_screenshot_trigger(mRenderer);
+				pthread_mutex_unlock(&g_ui_mutex);
+
+				// True 60 FPS pacing (16ms budget minus actual draw time)
+				Uint32 elapsed = SDL_GetTicks() - frame_start;
+				if (elapsed < 16) {
+					SDL_Delay(16 - elapsed);
+				}
 			} else {
-				draw_menu_ui(mRenderer);
+				// Idle menu: skip redundant software redraw & GPU texture upload
+				check_screenshot_trigger(mRenderer);
+				SDL_Delay(16);
 			}
-			SDL_RenderPresent(mRenderer);
-			check_screenshot_trigger(mRenderer);
-			pthread_mutex_unlock(&g_ui_mutex);
-			SDL_Delay(16);
 			menu_was_active = true;
 			continue;
 		}
 
 		if (menu_was_active) {
 			menu_was_active = false;
-			if (frame != nullptr && mTexture != nullptr) {
+			if (g_use_gles) {
+				drawFrame(g_last_frame_is_shm ? nullptr : frame, mTexture, pitch, &dest);
+			} else if (frame != nullptr && mTexture != nullptr) {
 				drawFrame(frame, mTexture, pitch, &dest);
 			}
 		}
@@ -606,8 +795,8 @@ void startStreaming()
 
 		int header_state = readFrameHeaderSync(header, 16);
 		if (header_state == 0) {
-			if ((crosshair_visible || vk_active || anim_vk_shift_y > 0.5f) && frame != nullptr) {
-				drawFrame(frame, mTexture, pitch, &dest);
+			if ((crosshair_visible || vk_active || anim_vk_shift_y > 0.5f) && (g_last_frame_is_shm || frame != nullptr)) {
+				drawFrame(g_last_frame_is_shm ? nullptr : frame, mTexture, pitch, &dest);
 			}
 			continue;
 		}
@@ -617,7 +806,103 @@ void startStreaming()
 			}
 		}
 
+		// Fast path 3B: 0x55 0xAC = Shared Memory 2D GPU Command Buffer frame
+		if (header[0] == 0x55 && header[1] == (unsigned char)0xAC) {
+			int raw_w = (header[2] << 8) | header[3];
+			int raw_h = (header[4] << 8) | header[5];
+			int new_rot = header[6] & 3;
+			int slot = header[7] & 1;
+			int eff_w = (new_rot == 1 || new_rot == 3) ? raw_h : raw_w;
+			int eff_h = (new_rot == 1 || new_rot == 3) ? raw_w : raw_h;
+
+			if (eff_w > 0 && eff_h > 0 && (eff_w != source_width || eff_h != source_height || new_rot != rotate)) {
+				source_width = eff_w;
+				source_height = eff_h;
+				rotate = new_rot;
+				if (!menu_active) {
+					c_rotation = new_rot;
+					read_freej2me_state();
+					for (int r = 0; r < NUM_RESOLUTION_PRESETS; r++) {
+						if (RESOLUTION_PRESETS[r].w == eff_w && RESOLUTION_PRESETS[r].h == eff_h) {
+							c_resolutionIndex = r;
+							break;
+						}
+					}
+				}
+				dest = getDestinationRect(source_width, source_height);
+			}
+
+			if (g_use_gles && g_cmd_shm.valid() && raw_w > 0 && raw_h > 0) {
+				const uint8_t* slot_ptr = g_cmd_shm.slot_ptr(slot);
+				if (slot_ptr) {
+					uint32_t cmd_bytes = 0;
+					memcpy(&cmd_bytes, slot_ptr, 4);
+					if (cmd_bytes > 0 && cmd_bytes <= ShmFramebuffer::SHM_SLOT_BYTES - 4) {
+						if (g_gles2d.executeCommandBuffer(slot_ptr + 4, cmd_bytes, raw_w, raw_h)) {
+							g_gles.setExternalGameTexture(g_gles2d.fboTexture(), raw_w, raw_h);
+							g_last_frame_is_cmd2d = true;
+							g_last_frame_is_shm = true;
+							g_raw_frame_w = raw_w;
+							g_raw_frame_h = raw_h;
+							g_gpu_rotation = new_rot;
+							update_crosshair();
+							drawFrame(nullptr, mTexture, pitch, &dest);
+						}
+					}
+				}
+			}
+			continue;
+		}
+
+		// Fast path: 0x55 0xAB = Shared Memory ARGB8888 frame (zero pipe payload, GPU rotation)
+		if (header[0] == 0x55 && header[1] == (unsigned char)0xAB) {
+			g_last_frame_is_cmd2d = false;
+			int raw_w = (header[2] << 8) | header[3];
+			int raw_h = (header[4] << 8) | header[5];
+			int new_rot = header[6] & 3;
+			int slot = header[7] & 1;
+			int eff_w = (new_rot == 1 || new_rot == 3) ? raw_h : raw_w;
+			int eff_h = (new_rot == 1 || new_rot == 3) ? raw_w : raw_h;
+
+			if (eff_w > 0 && eff_h > 0 && (eff_w != source_width || eff_h != source_height || new_rot != rotate)) {
+				source_width = eff_w;
+				source_height = eff_h;
+				rotate = new_rot;
+				if (!menu_active) {
+					c_rotation = new_rot;
+					read_freej2me_state();
+					for (int r = 0; r < NUM_RESOLUTION_PRESETS; r++) {
+						if (RESOLUTION_PRESETS[r].w == eff_w && RESOLUTION_PRESETS[r].h == eff_h) {
+							c_resolutionIndex = r;
+							break;
+						}
+					}
+					int target_sess = (c_sessionIndex >= 0 && c_sessionIndex < (int)c_sessionPresetScaleQualities.size()) ? c_sessionIndex : 0;
+					if (!c_sessionPresetScaleQualities.empty() && target_sess < (int)c_sessionPresetScaleQualities.size()) {
+						if (c_resolutionIndex >= 0 && c_resolutionIndex < (int)c_sessionPresetScaleQualities[target_sess].size()) {
+							c_scaleQuality = c_sessionPresetScaleQualities[target_sess][c_resolutionIndex];
+						}
+					}
+				}
+				dest = getDestinationRect(source_width, source_height);
+			}
+
+			g_last_frame_is_shm = true;
+			g_last_shm_slot = slot;
+			g_raw_frame_w = raw_w;
+			g_raw_frame_h = raw_h;
+			g_gpu_rotation = new_rot;
+
+			update_crosshair();
+			drawFrame(nullptr, mTexture, pitch, &dest);
+			continue;
+		}
+
+		// Legacy path: 0x55 0xAA = RGB565 frame over stdin pipe
 		if (header[0] == 0x55 && header[1] == (unsigned char)0xAA) {
+			g_last_frame_is_cmd2d = false;
+			g_last_frame_is_shm = false;
+			g_gpu_rotation = 0;
 			int new_w = (header[2] << 8) | header[3];
 			int new_h = (header[4] << 8) | header[5];
 			int new_rot = header[6];
@@ -642,17 +927,19 @@ void startStreaming()
 						}
 					}
 				}
-				SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
-				if (mTexture) SDL_DestroyTexture(mTexture);
-				mTexture = SDL_CreateTexture(mRenderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, source_width, source_height);
+				if (!g_use_gles) {
+					SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, c_scaleQuality == 1 ? "linear" : "nearest");
+					if (mTexture) SDL_DestroyTexture(mTexture);
+					mTexture = SDL_CreateTexture(mRenderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, source_width, source_height);
+					SDL_SetRenderDrawColor(mRenderer, 0, 0, 0, 255);
+					SDL_RenderClear(mRenderer);
+				}
 				pitch = source_width * sizeof(char) * BYTES;
 				dest = getDestinationRect(source_width, source_height);
 
 				delete[] frame;
 				num_chars = source_width * source_height * BYTES;
 				frame = new unsigned char[num_chars];
-				SDL_SetRenderDrawColor(mRenderer, 0, 0, 0, 255);
-				SDL_RenderClear(mRenderer);
 			}
 		}
 
@@ -672,9 +959,22 @@ void startStreaming()
 	{
 		SDL_JoystickClose(g_joystick);
 	}
-	SDL_DestroyTexture(mTexture);
-	SDL_DestroyRenderer(mRenderer);
-	SDL_DestroyWindow(mWindow);
+	if (mTexture) {
+		SDL_DestroyTexture(mTexture);
+		mTexture = nullptr;
+	}
+	if (g_use_gles) {
+		g_gles2d.shutdown();
+		g_gles.shutdown();
+		mRenderer = nullptr;
+	} else if (mRenderer) {
+		SDL_DestroyRenderer(mRenderer);
+		mRenderer = nullptr;
+	}
+	if (mWindow) {
+		SDL_DestroyWindow(mWindow);
+		mWindow = nullptr;
+	}
 	delete[] frame;
 }
 
@@ -785,6 +1085,52 @@ static inline void process_menu_key_repeat() {
 	if (now_ticks - g_held_menu_last_repeat_ticks >= interval) {
 		g_held_menu_last_repeat_ticks = now_ticks;
 		menu_dispatch_action(g_held_menu_act);
+	}
+}
+
+static float ljoy_axis_x = 0.0f;
+static float ljoy_axis_y = 0.0f;
+static int   ljoy_vk_dir = 0; // SDLK_UP / DOWN / LEFT / RIGHT / 0
+static Uint32 ljoy_vk_start_ticks = 0;
+static Uint32 ljoy_vk_last_repeat_ticks = 0;
+
+static inline void update_vk_ljoy_dir() {
+	if (!vk_active || menu_active) {
+		ljoy_vk_dir = 0;
+		return;
+	}
+	float ax = fabs(ljoy_axis_x);
+	float ay = fabs(ljoy_axis_y);
+	float thresh = (ljoy_vk_dir != 0) ? 9000.0f : 14000.0f;
+	int new_dir = 0;
+	if (ax > thresh || ay > thresh) {
+		if (ax >= ay) {
+			new_dir = (ljoy_axis_x < 0.0f) ? SDLK_LEFT : SDLK_RIGHT;
+		} else {
+			new_dir = (ljoy_axis_y < 0.0f) ? SDLK_UP : SDLK_DOWN;
+		}
+	}
+	if (new_dir != ljoy_vk_dir) {
+		ljoy_vk_dir = new_dir;
+		if (ljoy_vk_dir != 0) {
+			Uint32 now = SDL_GetTicks();
+			ljoy_vk_start_ticks = now;
+			ljoy_vk_last_repeat_ticks = now;
+			vk_handle_key(ljoy_vk_dir);
+		}
+	}
+}
+
+static inline void process_vk_ljoy_repeat() {
+	if (!vk_active || menu_active || ljoy_vk_dir == 0) {
+		ljoy_vk_dir = 0;
+		return;
+	}
+	Uint32 now = SDL_GetTicks();
+	if (now - ljoy_vk_start_ticks < 240) return;
+	if (now - ljoy_vk_last_repeat_ticks >= 110) {
+		ljoy_vk_last_repeat_ticks = now;
+		vk_handle_key(ljoy_vk_dir);
 	}
 }
 
@@ -1040,22 +1386,68 @@ void *startCapturing(void *args)
 							}
 						}
 					} else if (key == M_R3) {
-						touch_pressed = btn_pressed;
 						if (btn_pressed) {
-							crosshair_visible = true;
+							use_mouse = !use_mouse;
+							if (use_mouse) {
+								release_rjoy_keys();
+								if (cursor_x <= 0.0f && cursor_y <= 0.0f && source_width > 0 && source_height > 0) {
+									cursor_x = (float)source_width * 0.5f;
+									cursor_y = (float)source_height * 0.5f;
+								}
+								crosshair_visible = true;
+								last_crosshair_activity_time = SDL_GetTicks();
+							} else {
+								if (touch_pressed) {
+									touch_pressed = false;
+									sendTouchEvent((int)cursor_x, (int)cursor_y, false);
+								}
+								crosshair_visible = false;
+							}
 						}
-						last_crosshair_activity_time = SDL_GetTicks();
-						sendTouchEvent((int)cursor_x, (int)cursor_y, btn_pressed);
 					}
 					break;
 				}
 
 				case SDL_JOYAXISMOTION:
 				{
-					if (event.jaxis.axis == 2) {
+					if (event.jaxis.axis == 0) {
+						ljoy_axis_x = (float)event.jaxis.value;
+						if (vk_active && !menu_active) {
+							update_vk_ljoy_dir();
+						}
+					} else if (event.jaxis.axis == 1) {
+						ljoy_axis_y = (float)event.jaxis.value;
+						if (vk_active && !menu_active) {
+							update_vk_ljoy_dir();
+						}
+					} else if (event.jaxis.axis == 2) {
 						rjoy_axis_x = (float)event.jaxis.value;
+						if (!use_mouse && !menu_active && !vk_active) {
+							bool want_left = rjoy_key_left ? (rjoy_axis_x < -8000.0f) : (rjoy_axis_x < -12000.0f);
+							bool want_right = rjoy_key_right ? (rjoy_axis_x > 8000.0f) : (rjoy_axis_x > 12000.0f);
+							if (want_left != rjoy_key_left) {
+								rjoy_key_left = want_left;
+								sendKey(SDLK_j, rjoy_key_left);
+							}
+							if (want_right != rjoy_key_right) {
+								rjoy_key_right = want_right;
+								sendKey(SDLK_l, rjoy_key_right);
+							}
+						}
 					} else if (event.jaxis.axis == 3) {
 						rjoy_axis_y = (float)event.jaxis.value;
+						if (!use_mouse && !menu_active && !vk_active) {
+							bool want_up = rjoy_key_up ? (rjoy_axis_y < -8000.0f) : (rjoy_axis_y < -12000.0f);
+							bool want_down = rjoy_key_down ? (rjoy_axis_y > 8000.0f) : (rjoy_axis_y > 12000.0f);
+							if (want_up != rjoy_key_up) {
+								rjoy_key_up = want_up;
+								sendKey(SDLK_i, rjoy_key_up);
+							}
+							if (want_down != rjoy_key_down) {
+								rjoy_key_down = want_down;
+								sendKey(SDLK_k, rjoy_key_down);
+							}
+						}
 					}
 					break;
 				}
@@ -1164,6 +1556,10 @@ void *startCapturing(void *args)
 		
 		if (menu_active) {
 			process_menu_key_repeat();
+		} else if (vk_active) {
+			process_vk_ljoy_repeat();
+		} else {
+			ljoy_vk_dir = 0;
 		}
 		if (!capturing) break;
 		tick();
@@ -1188,6 +1584,179 @@ void defaultKeymap()
 
 static pid_t g_child_java_pid = -1;
 
+// Smart Dynamic Power Boost for RG35XXH (Allwinner H700 Cortex-A53 + Mali-G31).
+// - Starts boosted for 5s so JVM startup & C2 JIT warmup run at full 1512/648 MHz.
+// - Automatically drops to eco/ondemand while Menu is open or when Java CPU load is light (<35% of 1 core).
+// - Immediately boosts to 1512 MHz CPU + 648 MHz GPU when load >= 55% of 1 core (e.g. 3D M3G/Micro3D).
+// - Restores original governor & GPU min_freq automatically on exit.
+struct HwBoostGuard {
+	std::string orig_cpu_gov;
+	std::string orig_gpu_min;
+	bool initialized = false;
+	bool boosted = false;
+	bool disabled = false;
+	bool forced = false;
+	Uint32 start_ticks = 0;
+	Uint32 last_sample_ticks = 0;
+	Uint32 last_high_load_ticks = 0;
+	int high_load_streak = 0;
+	unsigned long long last_proc_ticks = 0;
+	long clk_tck = 100;
+
+	static std::string readSysfs(const char* path) {
+		std::ifstream f(path);
+		std::string val;
+		if (f.is_open()) std::getline(f, val);
+		return val;
+	}
+
+	static bool writeSysfs(const char* path, const std::string& val) {
+		std::ofstream f(path);
+		if (!f.is_open()) return false;
+		f << val;
+		return f.good();
+	}
+
+	static unsigned long long readProcCpuTicks(pid_t pid) {
+		if (pid <= 0) return 0;
+		char path[64];
+		snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+		std::ifstream f(path);
+		if (!f.is_open()) return 0;
+		std::string line;
+		if (!std::getline(f, line)) return 0;
+		size_t rparen = line.rfind(')');
+		if (rparen == std::string::npos || rparen + 2 >= line.size()) return 0;
+		std::istringstream iss(line.substr(rparen + 2));
+		std::string tok;
+		// Field 3 is state (index 0 after ") "), utime is field 14 (index 11), stime is field 15 (index 12)
+		unsigned long long utime = 0, stime = 0;
+		for (int i = 0; i <= 12 && (iss >> tok); ++i) {
+			if (i == 11) utime = strtoull(tok.c_str(), nullptr, 10);
+			if (i == 12) stime = strtoull(tok.c_str(), nullptr, 10);
+		}
+		return utime + stime;
+	}
+
+	void init() {
+		if (initialized) return;
+		initialized = true;
+		clk_tck = sysconf(_SC_CLK_TCK);
+		if (clk_tck <= 0) clk_tck = 100;
+
+		const char* no_boost = getenv("FREEJ2ME_NO_BOOST");
+		if (no_boost && strcmp(no_boost, "1") == 0) {
+			disabled = true;
+			return;
+		}
+		const char* force_boost = getenv("FREEJ2ME_FORCE_BOOST");
+		if (force_boost && strcmp(force_boost, "1") == 0) {
+			forced = true;
+		}
+
+		orig_cpu_gov = readSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
+		orig_gpu_min = readSysfs("/sys/class/devfreq/gpu/min_freq");
+		start_ticks = SDL_GetTicks();
+		last_high_load_ticks = start_ticks;
+		setBoost(true, "startup warmup");
+	}
+
+	void setBoost(bool on, const char* reason) {
+		if (disabled || !initialized) return;
+		if (on == boosted) return;
+		if (on) {
+			bool cpu_ok = writeSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "performance");
+			bool gpu_ok = writeSysfs("/sys/class/devfreq/gpu/min_freq", "648000000");
+			if (cpu_ok || gpu_ok) {
+				boosted = true;
+				printf("[BOOST] ON  (1512MHz CPU / 648MHz GPU) [%s]\n", reason);
+				fflush(stdout);
+			}
+		} else {
+			if (!orig_cpu_gov.empty()) {
+				writeSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", orig_cpu_gov);
+			}
+			writeSysfs("/sys/class/devfreq/gpu/min_freq", orig_gpu_min.empty() ? "0" : orig_gpu_min);
+			boosted = false;
+			printf("[BOOST] ECO (ondemand CPU / auto GPU) [%s]\n", reason);
+			fflush(stdout);
+		}
+	}
+
+	void update(pid_t java_pid, bool in_menu) {
+		if (disabled || !initialized) return;
+		if (forced) {
+			setBoost(true, "forced");
+			return;
+		}
+		if (in_menu) {
+			high_load_streak = 0;
+			last_sample_ticks = 0;
+			setBoost(false, "menu eco");
+			return;
+		}
+
+		Uint32 now = SDL_GetTicks();
+		// Keep full boost during initial 5s JVM/JIT warmup
+		if (now - start_ticks < 5000) {
+			setBoost(true, "warmup");
+			return;
+		}
+
+		if (last_sample_ticks == 0) {
+			last_sample_ticks = now;
+			last_proc_ticks = readProcCpuTicks(java_pid);
+			return;
+		}
+
+		Uint32 dt_ms = now - last_sample_ticks;
+		if (dt_ms < 1000) return;
+
+		unsigned long long cur_ticks = readProcCpuTicks(java_pid);
+		unsigned long long delta_ticks = (cur_ticks >= last_proc_ticks) ? (cur_ticks - last_proc_ticks) : 0;
+		last_sample_ticks = now;
+		last_proc_ticks = cur_ticks;
+
+		// Percentage of 1 full CPU core (0..400%)
+		double core_pct = ((double)delta_ticks * 1000.0 / (double)clk_tck) / (double)dt_ms * 100.0;
+
+		// Hysteresis: require 2 consecutive seconds >= 75% to boost ON, and 5s < 30% to drop to ECO
+		if (core_pct >= 75.0) {
+			high_load_streak++;
+			last_high_load_ticks = now;
+			if (high_load_streak >= 2) {
+				setBoost(true, "high load");
+			}
+		} else {
+			high_load_streak = 0;
+			if (core_pct >= 30.0) {
+				last_high_load_ticks = now;
+			} else if (now - last_high_load_ticks >= 5000) {
+				setBoost(false, "light load eco");
+			}
+		}
+	}
+
+	void restore() {
+		if (!initialized) return;
+		if (boosted) {
+			if (!orig_cpu_gov.empty()) {
+				writeSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", orig_cpu_gov);
+			}
+			writeSysfs("/sys/class/devfreq/gpu/min_freq", orig_gpu_min.empty() ? "0" : orig_gpu_min);
+			boosted = false;
+		}
+	}
+
+	~HwBoostGuard() { restore(); }
+};
+
+static HwBoostGuard g_hw_boost;
+
+void hw_boost_tick(bool in_menu) {
+	g_hw_boost.update(g_child_java_pid, in_menu);
+}
+
 int sdl2_core_main(int argc, char* argv[], const DeviceConfig& config)
 {
 	init_session_logger();
@@ -1200,7 +1769,7 @@ int sdl2_core_main(int argc, char* argv[], const DeviceConfig& config)
 		exit(0);
 	}
 
-	int scale_quality = 0;
+	int scale_quality = 1;
 	const char* jar_path = argv[1];
 	const char* width_str = (argc >= 3) ? argv[2] : "320";
 	const char* height_str = (argc >= 4) ? argv[3] : "240";
@@ -1243,16 +1812,37 @@ int sdl2_core_main(int argc, char* argv[], const DeviceConfig& config)
 	c_sessionSpeeds.clear();
 	c_sessionSpeeds.push_back(1.0f);
 	c_sessionResolutions.clear();
-	c_sessionResolutions.push_back("320x240");
+	c_sessionResolutions.push_back(std::to_string(source_width) + "x" + std::to_string(source_height));
 	c_sessionPresetRotations.clear();
 	c_sessionPresetRotations.push_back(std::vector<int>(NUM_RESOLUTION_PRESETS, 0));
 	c_sessionPresetScaleQualities.clear();
-	c_sessionPresetScaleQualities.push_back(std::vector<int>(NUM_RESOLUTION_PRESETS, 0));
+	c_sessionPresetScaleQualities.push_back(std::vector<int>(NUM_RESOLUTION_PRESETS, 1));
+	c_sessionSwap0And2.clear();
+	c_sessionSwap0And2.push_back(0);
 
 	write_freej2me_state();
 
+	g_hw_boost.init();
+
 	init(scale_quality);
 	initButtonStates();
+
+	// Initialize POSIX Shared Memory framebuffers (only when GLES 3.2 is active)
+	if (g_use_gles) {
+		if (g_shm.create("freej2me_fb")) {
+			printf("[SHM] Created double-buffered shared memory framebuffer: %s (%zu KB)\n",
+			       g_shm.path().c_str(), ShmFramebuffer::SHM_TOTAL_BYTES / 1024);
+			fflush(stdout);
+		} else {
+			printf("[SHM] Warning: failed to create shared memory, falling back to stdin pipe.\n");
+			fflush(stdout);
+		}
+		if (g_cmd_shm.create("freej2me_cmd")) {
+			printf("[GLES2D] Created 2D GPU command buffer SHM: %s (%zu KB)\n",
+			       g_cmd_shm.path().c_str(), ShmFramebuffer::SHM_TOTAL_BYTES / 1024);
+			fflush(stdout);
+		}
+	}
 
 	int pipe_video[2];
 	int pipe_keys[2];
@@ -1266,6 +1856,12 @@ int sdl2_core_main(int argc, char* argv[], const DeviceConfig& config)
 			dup2(pipe_keys[0], STDIN_FILENO);
 			close(pipe_keys[0]);
 			setenv("FREEJ2ME_EMBEDDED", "1", 1);
+			if (g_shm.valid()) {
+				setenv("FREEJ2ME_SHM_PATH", g_shm.path().c_str(), 1);
+			}
+			if (g_cmd_shm.valid()) {
+				setenv("FREEJ2ME_CMD_SHM_PATH", g_cmd_shm.path().c_str(), 1);
+			}
 
 			const char* java_env = getenv("JAVA_BIN");
 			const char* java_candidates[] = {
@@ -1304,8 +1900,8 @@ int sdl2_core_main(int argc, char* argv[], const DeviceConfig& config)
 			const char* min_heap_arg = (g_config.java_min_heap && g_config.java_min_heap[0]) ? g_config.java_min_heap : "-Xms32m";
 
 			execlp(java_bin, java_bin,
-			       "-XX:TieredStopAtLevel=1",
 			       "-Xverify:none",
+			       "-XX:MaxGCPauseMillis=8",
 			       min_heap_arg,
 			       max_heap_arg,
 			       "-jar", jar_bin,
@@ -1337,6 +1933,8 @@ int sdl2_core_main(int argc, char* argv[], const DeviceConfig& config)
 		kill(g_child_java_pid, SIGTERM);
 		waitpid(g_child_java_pid, NULL, WNOHANG);
 	}
+	g_shm.destroy();
+	g_cmd_shm.destroy();
 	SDL_ShowCursor(false);
 	SDL_Quit();
 	return 0;

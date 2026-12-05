@@ -5,6 +5,37 @@
 #include "utils.h"
 
 #include <EGL/egl.h>
+#include <cstdint>
+#include <cstdio>
+#include <vector>
+
+#if defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
+static inline void swizzleRGBAtoBGRA(const uint8_t* src, uint8_t* dst, size_t num_pixels) {
+    size_t i = 0;
+#if defined(__aarch64__) || defined(__ARM_NEON)
+    for (; i + 16 <= num_pixels; i += 16) {
+        uint8x16x4_t px = vld4q_u8(src + i * 4);
+        uint8x16_t tmp = px.val[0];
+        px.val[0] = px.val[2];
+        px.val[2] = tmp;
+        vst4q_u8(dst + i * 4, px);
+    }
+#endif
+    for (; i < num_pixels; ++i) {
+        size_t off = i * 4;
+        uint8_t r = src[off + 0];
+        uint8_t g = src[off + 1];
+        uint8_t b = src[off + 2];
+        uint8_t a = src[off + 3];
+        dst[off + 0] = b;
+        dst[off + 1] = g;
+        dst[off + 2] = r;
+        dst[off + 3] = a;
+    }
+}
 
 #if defined(USE_GBM)
 #include <gbm.h>
@@ -60,39 +91,71 @@ JNIEXPORT void JNICALL Java_com_mascotcapsule_micro3d_v3_Utils_fillBuffer
 //Canvas类调用
 JNIEXPORT void JNICALL Java_com_mascotcapsule_micro3d_v3_Utils_glReadPixels
         (JNIEnv *env, jclass ,
-         jint x, jint y, jint width, jint height, jintArray bitmap_buffer,jint bwidth, jint bstride) {
-    //int ret=0;
-    //AndroidBitmapInfo info;
-    //ret = AndroidBitmap_getInfo(env, bitmap_buffer, &info);
+         jint x, jint y, jint width, jint height, jintArray bitmap_buffer, jint bwidth, jint bstride) {
+    if (width <= 0 || height <= 0 || bitmap_buffer == nullptr) return;
 
-    void *pixels=NULL;
-    //ret = AndroidBitmap_lockPixels(env, bitmap_buffer, &pixels);
-	
-	//jboolean isCopy = JNI_FALSE;
-	pixels = (void *)(env->GetIntArrayElements(bitmap_buffer, NULL));
-	
-	//printf("[ native ] pixels:%x\n",pixels);
-	
-    // const uint32_t bw = info.width;
-    // const uint32_t bs = info.stride;
-	
-	const uint32_t bw = bwidth;
-    const uint32_t bs = bstride;
-    void *pixels_o=pixels;
-    if (x == 0 && width == bw) {
-        pixels = ((uint8_t *) pixels) + bs * y;
-        glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-		
+    uint8_t *pixels_base = reinterpret_cast<uint8_t *>(env->GetPrimitiveArrayCritical(bitmap_buffer, nullptr));
+    if (!pixels_base) return;
+
+    const uint32_t bw = static_cast<uint32_t>(bwidth);
+    const uint32_t bs = static_cast<uint32_t>(bstride);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+
+    if (x == 0 && static_cast<uint32_t>(width) == bw && bs == bw * 4) {
+        glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels_base + (size_t)bs * (size_t)y);
     } else {
-        pixels = ((uint8_t *) pixels) + x * 4  + bs * y;
-		
+        // Single glReadPixels call into reusable scratch buffer (avoids height separate GPU stalls!)
+        static thread_local std::vector<uint8_t> scratch;
+        size_t needed = (size_t)width * (size_t)height * 4;
+        if (scratch.size() < needed) scratch.resize(needed);
+
+        glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, scratch.data());
+
+        const size_t row_bytes = (size_t)width * 4;
+        uint8_t *dst = pixels_base + (size_t)x * 4 + (size_t)bs * (size_t)y;
+        const uint8_t *src = scratch.data();
         for (int i = 0; i < height; ++i) {
-            glReadPixels(x, y + i, width, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-            pixels = ((uint8_t *) pixels) + bs;
+            std::memcpy(dst, src, row_bytes);
+            dst += bs;
+            src += row_bytes;
         }
     }
-    //ret = AndroidBitmap_unlockPixels(env, bitmap_buffer);
-    env->ReleaseIntArrayElements(bitmap_buffer, (jint *)pixels_o, 0);
+    env->ReleasePrimitiveArrayCritical(bitmap_buffer, pixels_base, 0);
+}
+
+JNIEXPORT void JNICALL Java_com_mascotcapsule_micro3d_v3_Utils_glReadPixelsARGB
+        (JNIEnv *env, jclass,
+         jint x, jint y, jint width, jint height, jintArray argb_buffer, jint bwidth, jint bstride) {
+    if (width <= 0 || height <= 0 || argb_buffer == nullptr) return;
+
+    uint8_t *pixels_base = reinterpret_cast<uint8_t *>(env->GetPrimitiveArrayCritical(argb_buffer, nullptr));
+    if (!pixels_base) return;
+
+    const uint32_t bw = static_cast<uint32_t>(bwidth);
+    const uint32_t bs = static_cast<uint32_t>(bstride);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+
+    if (x == 0 && static_cast<uint32_t>(width) == bw && bs == bw * 4) {
+        uint8_t *dst = pixels_base + (size_t)bs * (size_t)y;
+        glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, dst);
+        swizzleRGBAtoBGRA(dst, dst, (size_t)width * (size_t)height);
+    } else {
+        static thread_local std::vector<uint8_t> scratch;
+        size_t needed = (size_t)width * (size_t)height * 4;
+        if (scratch.size() < needed) scratch.resize(needed);
+
+        glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, scratch.data());
+
+        uint8_t *dst = pixels_base + (size_t)x * 4 + (size_t)bs * (size_t)y;
+        const uint8_t *src = scratch.data();
+        const size_t row_bytes = (size_t)width * 4;
+        for (int i = 0; i < height; ++i) {
+            swizzleRGBAtoBGRA(src, dst, (size_t)width);
+            dst += bs;
+            src += row_bytes;
+        }
+    }
+    env->ReleasePrimitiveArrayCritical(argb_buffer, pixels_base, 0);
 }
 
 JNIEXPORT void JNICALL
@@ -124,7 +187,11 @@ Java_com_mascotcapsule_micro3d_v3_Utils_transform(JNIEnv *env, jclass /*clazz*/,
         actionsLen = env->GetArrayLength(action_matrices) / 12;
         actions = reinterpret_cast<Matrix *>(actionsPtr);
     }
-    auto tmp = new Matrix[bonesLen];
+    static thread_local std::vector<Matrix> tmp_vec;
+    if (tmp_vec.size() < (size_t)bonesLen) {
+        tmp_vec.resize((size_t)bonesLen);
+    }
+    Matrix *tmp = tmp_vec.data();
     for (int i = 0; i < bonesLen; ++i) {
         Bone *bone = &bones[i];
         int parent = bone->parent;
@@ -146,7 +213,6 @@ Java_com_mascotcapsule_micro3d_v3_Utils_transform(JNIEnv *env, jclass /*clazz*/,
             }
         }
     }
-    delete[] tmp;
     if (action_matrices != nullptr) {
         env->ReleaseFloatArrayElements(action_matrices, actionsPtr, 0);
     }

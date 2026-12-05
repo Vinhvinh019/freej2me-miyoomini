@@ -136,6 +136,11 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 			x = AnchorX(x, imgWidth, anchor);
 			y = AnchorY(y, imgHeight, anchor);
 
+			if (Gpu2dCommandBuffer.isActiveFor(canvas)) {
+				Gpu2dCommandBuffer.recordDrawRegion(image.platformImage, 0, 0, imgWidth, imgHeight, 0, x + translateX, y + translateY);
+				return;
+			}
+
 			gc.drawImage(image.platformImage.getCanvas(), x, y, null);
 		}
 		catch (Exception e)
@@ -150,6 +155,10 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 		{
 			if (image == null || image.platformImage == null || image.platformImage.getCanvas() == null)
 			{
+				return;
+			}
+			if (Gpu2dCommandBuffer.isActiveFor(canvas)) {
+				Gpu2dCommandBuffer.recordDrawRegion(image.platformImage, 0, 0, image.getWidth(), image.getHeight(), 0, x + translateX, y + translateY);
 				return;
 			}
 			gc.drawImage(image.platformImage.getCanvas(), x, y, null);
@@ -264,9 +273,29 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 			x = AnchorX(x, destW, anchor);
 			y = AnchorY(y, destH, anchor);
 
+			if (Gpu2dCommandBuffer.isActiveFor(canvas)) {
+				Gpu2dCommandBuffer.recordDrawRegion(image.platformImage, subx, suby, subw, subh, transform, x + translateX, y + translateY);
+				return;
+			}
+
 			if (transform == Sprite.TRANS_NONE)
 			{
 				gc.drawImage(image.platformImage.getCanvas(), x, y, x + subw, y + subh, subx, suby, subx + subw, suby + subh, null);
+			}
+			else if (transform == Sprite.TRANS_MIRROR)
+			{
+				// Fast horizontal flip without AffineTransform allocation
+				gc.drawImage(image.platformImage.getCanvas(), x, y, x + subw, y + subh, subx + subw, suby, subx, suby + subh, null);
+			}
+			else if (transform == Sprite.TRANS_ROT180)
+			{
+				// Fast 180-degree flip without AffineTransform allocation
+				gc.drawImage(image.platformImage.getCanvas(), x, y, x + subw, y + subh, subx + subw, suby + subh, subx, suby, null);
+			}
+			else if (transform == Sprite.TRANS_MIRROR_ROT180)
+			{
+				// Fast vertical flip without AffineTransform allocation
+				gc.drawImage(image.platformImage.getCanvas(), x, y, x + subw, y + subh, subx, suby + subh, subx + subw, suby, null);
 			}
 			else
 			{
@@ -331,54 +360,124 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 
 	public void drawRGB(int[] rgbData, int offset, int scanlength, int x, int y, int width, int height, boolean processAlpha)
 	{
-		if (width < 1 || height < 1 || rgbData == null) { return; }
+		if (width < 1 || height < 1 || rgbData == null || canvas == null) { return; }
 
-		int[] tempRgb = new int[width * height];
-		if (!processAlpha)
+		// Zero-allocation fast path: blit directly into canvas DataBufferInt
+		java.awt.image.DataBuffer db = canvas.getRaster().getDataBuffer();
+		if (db instanceof java.awt.image.DataBufferInt)
 		{
-			for (int row = 0; row < height; row++) {
-				for (int col = 0; col < width; col++) {
-					int srcIdx = offset + row * scanlength + col;
-					if (srcIdx >= 0 && srcIdx < rgbData.length) {
-						tempRgb[row * width + col] = rgbData[srcIdx] | 0xFF000000;
-					}
-				}
-			}
-		}
-		else
-		{
-			if (offset == 0 && scanlength == width && rgbData.length >= width * height) {
-				tempRgb = rgbData;
-			} else {
-				for (int row = 0; row < height; row++) {
-					for (int col = 0; col < width; col++) {
-						int srcIdx = offset + row * scanlength + col;
-						if (srcIdx >= 0 && srcIdx < rgbData.length) {
-							tempRgb[row * width + col] = rgbData[srcIdx];
+			int[] dstPixels = ((java.awt.image.DataBufferInt) db).getData();
+			int canvasW = canvas.getWidth();
+			int canvasH = canvas.getHeight();
+
+			int dstX0 = x + translateX;
+			int dstY0 = y + translateY;
+
+			int cLeft = Math.max(0, clipX + translateX);
+			int cTop = Math.max(0, clipY + translateY);
+			int cRight = Math.min(canvasW, clipX + translateX + clipWidth);
+			int cBottom = Math.min(canvasH, clipY + translateY + clipHeight);
+
+			int startRow = Math.max(0, cTop - dstY0);
+			int endRow = Math.min(height, cBottom - dstY0);
+			int startCol = Math.max(0, cLeft - dstX0);
+			int endCol = Math.min(width, cRight - dstX0);
+
+			if (startRow >= endRow || startCol >= endCol) { return; }
+
+			int rgbLen = rgbData.length;
+			if (!processAlpha)
+			{
+				for (int row = startRow; row < endRow; row++) {
+					int srcRowBase = offset + row * scanlength;
+					int dstRowBase = (dstY0 + row) * canvasW + dstX0;
+					for (int col = startCol; col < endCol; col++) {
+						int srcIdx = srcRowBase + col;
+						if (srcIdx >= 0 && srcIdx < rgbLen) {
+							dstPixels[dstRowBase + col] = rgbData[srcIdx] | 0xFF000000;
 						}
 					}
 				}
 			}
+			else
+			{
+				for (int row = startRow; row < endRow; row++) {
+					int srcRowBase = offset + row * scanlength;
+					int dstRowBase = (dstY0 + row) * canvasW + dstX0;
+					for (int col = startCol; col < endCol; col++) {
+						int srcIdx = srcRowBase + col;
+						if (srcIdx < 0 || srcIdx >= rgbLen) continue;
+						int src = rgbData[srcIdx];
+						int a = (src >>> 24);
+						if (a == 0) continue;
+						int dstIdx = dstRowBase + col;
+						if (a == 255) {
+							dstPixels[dstIdx] = src;
+						} else {
+							int dst = dstPixels[dstIdx];
+							int invA = 255 - a;
+							int r = ((((src >>> 16) & 0xFF) * a + ((dst >>> 16) & 0xFF) * invA) + 128) >> 8;
+							int g = ((((src >>> 8) & 0xFF) * a + ((dst >>> 8) & 0xFF) * invA) + 128) >> 8;
+							int b = (((src & 0xFF) * a + (dst & 0xFF) * invA) + 128) >> 8;
+							dstPixels[dstIdx] = 0xFF000000 | (r << 16) | (g << 8) | b;
+						}
+					}
+				}
+			}
+			return;
 		}
 
+		// Fallback for non-DataBufferInt surfaces
+		int[] tempRgb = new int[width * height];
+		for (int row = 0; row < height; row++) {
+			for (int col = 0; col < width; col++) {
+				int srcIdx = offset + row * scanlength + col;
+				if (srcIdx >= 0 && srcIdx < rgbData.length) {
+					tempRgb[row * width + col] = processAlpha ? rgbData[srcIdx] : (rgbData[srcIdx] | 0xFF000000);
+				}
+			}
+		}
 		BufferedImage temp = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
 		temp.setRGB(0, 0, width, height, tempRgb, 0, width);
 		gc.drawImage(temp, x, y, null);
 	}
 
 
+	private int getCurrentArgb()
+	{
+		return (awtColor != null) ? awtColor.getRGB() : (0xFF000000 | (color & 0xFFFFFF));
+	}
+
 	public void drawLine(int x1, int y1, int x2, int y2)
 	{
+		if (Gpu2dCommandBuffer.isActiveFor(canvas)) {
+			Gpu2dCommandBuffer.recordDrawLine(x1 + translateX, y1 + translateY, x2 + translateX, y2 + translateY, getCurrentArgb());
+			return;
+		}
 		gc.drawLine(x1, y1, x2, y2);
 	}
 
 	public void drawRect(int x, int y, int width, int height)
 	{
+		if (Gpu2dCommandBuffer.isActiveFor(canvas)) {
+			int argb = getCurrentArgb();
+			int rx = x + translateX;
+			int ry = y + translateY;
+			Gpu2dCommandBuffer.recordFillRect(rx, ry, width + 1, 1, argb);
+			Gpu2dCommandBuffer.recordFillRect(rx, ry + height, width + 1, 1, argb);
+			Gpu2dCommandBuffer.recordFillRect(rx, ry, 1, height + 1, argb);
+			Gpu2dCommandBuffer.recordFillRect(rx + width, ry, 1, height + 1, argb);
+			return;
+		}
 		gc.drawRect(x, y, width, height);
 	}
 
 	public void drawRoundRect(int x, int y, int width, int height, int arcWidth, int arcHeight)
 	{
+		if (Gpu2dCommandBuffer.isActiveFor(canvas)) {
+			drawRect(x, y, width, height);
+			return;
+		}
 		gc.drawRoundRect(x, y, width, height, arcWidth, arcHeight);
 	}
 
@@ -402,7 +501,20 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 				y = y + ascent;
 			}
 
-			gc.drawString(str, x, y);
+			java.awt.Font drawFont = (currentFont != null) ? currentFont.resolveFontFor(str) : gc.getFont();
+			if (Gpu2dCommandBuffer.isActiveFor(canvas)) {
+				Gpu2dCommandBuffer.recordDrawString(str, x + translateX, y + translateY, drawFont, getCurrentArgb());
+				return;
+			}
+
+			java.awt.Font prevFont = gc.getFont();
+			if (drawFont != null && drawFont != prevFont) {
+				gc.setFont(drawFont);
+				gc.drawString(str, x, y);
+				gc.setFont(prevFont);
+			} else {
+				gc.drawString(str, x, y);
+			}
 		}
 	}
 
@@ -421,11 +533,19 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 
 	public void fillRect(int x, int y, int width, int height)
 	{
+		if (Gpu2dCommandBuffer.isActiveFor(canvas)) {
+			Gpu2dCommandBuffer.recordFillRect(x + translateX, y + translateY, width, height, getCurrentArgb());
+			return;
+		}
 		gc.fillRect(x, y, width, height);
 	}
 
 	public void fillRoundRect(int x, int y, int width, int height, int arcWidth, int arcHeight)
 	{
+		if (Gpu2dCommandBuffer.isActiveFor(canvas)) {
+			Gpu2dCommandBuffer.recordFillRect(x + translateX, y + translateY, width, height, getCurrentArgb());
+			return;
+		}
 		gc.fillRoundRect(x, y, width, height, arcWidth, arcHeight);
 		gc.fillRect(x, y, width, height);
 	}
@@ -479,6 +599,9 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 			clipWidth = 0;
 			clipHeight = 0;
 		}
+		if (Gpu2dCommandBuffer.isActiveFor(canvas)) {
+			Gpu2dCommandBuffer.recordClip(clipX + translateX, clipY + translateY, clipWidth, clipHeight);
+		}
 	}
 
 	public void clipRect(int x, int y, int width, int height)
@@ -493,6 +616,9 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 		} else {
 			clipWidth = 0;
 			clipHeight = 0;
+		}
+		if (Gpu2dCommandBuffer.isActiveFor(canvas)) {
+			Gpu2dCommandBuffer.recordClip(clipX + translateX, clipY + translateY, clipWidth, clipHeight);
 		}
 	}
 

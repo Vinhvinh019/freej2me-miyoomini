@@ -167,6 +167,7 @@ public class Graphics3D {
 		final boolean finalDepth = depth;
 		
 		if (target instanceof PlatformGraphics) {
+			org.recompile.mobile.Gpu2dCommandBuffer.notify3DUsed();
 			
 			//System.out.println("bindTarget 3d in");
 			
@@ -198,16 +199,19 @@ public class Graphics3D {
 					new M3gRunnable() {
 						@Override
 						public void doRun() {
-						
-							//pixelsBuffer.clear();
 							pixelsBuffer.rewind();
-							pixelsBuffer.put(buffer.getRGB(0, 0, width, height, null, 0, width));
+							java.awt.image.DataBuffer db = buffer.getRaster().getDataBuffer();
+							if (db instanceof java.awt.image.DataBufferInt) {
+								int[] srcPixels = ((java.awt.image.DataBufferInt) db).getData();
+								pixelsBuffer.put(srcPixels, 0, Math.min(srcPixels.length, width * height));
+							} else {
+								pixelsBuffer.put(buffer.getRGB(0, 0, width, height, null, 0, width));
+							}
 							iIsImageTarget = _bindGraphics(
 									handle, 0, width, height,
 									clipX, clipY, clipW, clipH,
 									finalDepth, finalFlags, iIsProperRenderer,
 									pixelsBuffer);
-									
 						}
 					});
 			
@@ -284,17 +288,18 @@ public class Graphics3D {
 					new M3gRunnable() {
 						@Override
 						public void doRun() {
-							
-							int[] data=new int[width*height];
-														
 							_releaseGraphics(handle, 0, iIsImageTarget, iIsProperRenderer);
-									
-							//pixelsBuffer.flip();
+
 							pixelsBuffer.rewind();
-							pixelsBuffer.get(data);
-							
-							buffer.setRGB(0, 0, width, height, data, 0, width);
-									
+							java.awt.image.DataBuffer db = buffer.getRaster().getDataBuffer();
+							if (db instanceof java.awt.image.DataBufferInt) {
+								int[] dstPixels = ((java.awt.image.DataBufferInt) db).getData();
+								pixelsBuffer.get(dstPixels, 0, Math.min(dstPixels.length, width * height));
+							} else {
+								int[] data = new int[width * height];
+								pixelsBuffer.get(data);
+								buffer.setRGB(0, 0, width, height, data, 0, width);
+							}
 						}
 					});
 					

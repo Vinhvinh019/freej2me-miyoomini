@@ -41,24 +41,14 @@ inline void sendTouchEvent(int x, int y, bool pressed)
 inline void sendKey(int key, bool pressed)
 {
 	unsigned char bytes[5];
-	bytes[0] = (char)((use_mouse << 4) | pressed);
-	
-	if (use_mouse) {
-		int mx = (int)cursor_x;
-		int my = (int)cursor_y;
-		bytes[1] = (char)(mx >> 8 & 0xFF);
-		bytes[2] = (char)(mx & 0xFF);
-		bytes[3] = (char)(my >> 8 & 0xFF);
-		bytes[4] = (char)(my & 0xFF);
-	} else {
-		bytes[1] = (char)(key >> 24 & 0xFF);
-		bytes[2] = (char)(key >> 16 & 0xFF);
-		bytes[3] = (char)(key >> 8 & 0xFF);
-		bytes[4] = (char)(key & 0xFF);
-	}
+	bytes[0] = (unsigned char)(pressed ? 1 : 0);
+	bytes[1] = (unsigned char)((key >> 24) & 0xFF);
+	bytes[2] = (unsigned char)((key >> 16) & 0xFF);
+	bytes[3] = (unsigned char)((key >> 8) & 0xFF);
+	bytes[4] = (unsigned char)(key & 0xFF);
 	
 	pthread_mutex_lock(&g_pipe_stderr_mutex);
-	fwrite(&bytes, sizeof(char), 5, stderr);
+	fwrite(&bytes, sizeof(unsigned char), 5, stderr);
 	fflush(stderr);
 	pthread_mutex_unlock(&g_pipe_stderr_mutex);
 }
@@ -161,8 +151,8 @@ inline int readFrameHeaderSync(unsigned char header[8], int timeout_ms)
 	int state = readExactTimeout(header, 2, timeout_ms);
 	if (state <= 0) return state;
 
-	// Automatically slide window to lock onto 0x55 0xAA frame sync bytes
-	while (header[0] != 0x55 || header[1] != (unsigned char)0xAA) {
+	// Automatically slide window to lock onto 0x55 0xAA (pipe RGB565), 0x55 0xAB (SHM ARGB8888), or 0x55 0xAC (SHM 2D GPU cmdbuf)
+	while (header[0] != 0x55 || (header[1] != (unsigned char)0xAA && header[1] != (unsigned char)0xAB && header[1] != (unsigned char)0xAC)) {
 		header[0] = header[1];
 		state = readExactTimeout(&header[1], 1, timeout_ms);
 		if (state <= 0) return state;

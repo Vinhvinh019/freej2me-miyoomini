@@ -77,6 +77,7 @@ abstract class Program {
 		simple = new Simple();
 		sprite = new Sprite();
 		glReleaseShaderCompiler();
+		isCreated = true;
 	}
 
 	private int createProgram(String vertexShader, String fragmentShader) {
